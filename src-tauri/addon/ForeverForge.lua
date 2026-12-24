@@ -1,0 +1,308 @@
+-- ForeverForge: follow the talent build chosen in the ForeverForge app.
+-- The app writes the plan to Build.lua; this file only reads your talents
+-- and shows what to take next. It never learns or changes talents itself.
+
+local plan -- this character's class's build, from ForeverForgeBuilds
+local SHOWN = 4 -- upcoming points listed
+local FIRST_LEVEL = 10
+
+ForeverForgeDB = ForeverForgeDB or {}
+
+local frame = CreateFrame("Frame", "ForeverForgeFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+frame:SetSize(280, 60)
+frame:SetFrameStrata("MEDIUM")
+frame:SetClampedToScreen(true)
+frame:SetMovable(true)
+frame:EnableMouse(true)
+frame:RegisterForDrag("LeftButton")
+if frame.SetBackdrop then
+  frame:SetBackdrop({
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 14,
+    insets = { left = 3, right = 3, top = 3, bottom = 3 },
+  })
+  frame:SetBackdropColor(0.05, 0.06, 0.12, 0.9)
+  frame:SetBackdropBorderColor(0.4, 0.42, 0.5, 1)
+end
+
+local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+title:SetPoint("TOPLEFT", 10, -8)
+title:SetPoint("RIGHT", -10, 0)
+title:SetJustifyH("LEFT")
+
+local status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
+status:SetPoint("RIGHT", -10, 0)
+status:SetJustifyH("LEFT")
+
+local rows = {}
+for i = 1, SHOWN do
+  local row = CreateFrame("Frame", nil, frame)
+  row:SetSize(260, 22)
+  row:SetPoint("TOPLEFT", i == 1 and status or rows[i - 1], "BOTTOMLEFT", 0, i == 1 and -5 or -2)
+  row:EnableMouse(true)
+  row.icon = row:CreateTexture(nil, "ARTWORK")
+  row.icon:SetSize(20, 20)
+  row.icon:SetPoint("LEFT")
+  row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+  row.text:SetPoint("RIGHT")
+  row.text:SetJustifyH("LEFT")
+  row:SetScript("OnEnter", function(self)
+    if not self.point then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if self.point.spell and self.point.spell > 0 and GameTooltip.SetSpellByID then
+      GameTooltip:SetSpellByID(self.point.spell)
+    else
+      GameTooltip:SetText(self.point.name)
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(("Planned at level %d, rank %d of %d in %s"):format(
+      self.point.level, self.point.rank, self.point.max, self.point.tree), 0.55, 0.77, 1, true)
+    GameTooltip:Show()
+  end)
+  row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  rows[i] = row
+end
+
+local warning = frame:CreateFontString(nil, "OVERLAY", "GameFontRedSmall")
+warning:SetPoint("TOPLEFT", rows[SHOWN], "BOTTOMLEFT", 0, -4)
+warning:SetPoint("RIGHT", -10, 0)
+warning:SetJustifyH("LEFT")
+
+local function place()
+  frame:ClearAllPoints()
+  local p = ForeverForgeDB.point
+  if p then
+    frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+  else
+    frame:SetPoint("RIGHT", UIParent, "RIGHT", -40, 80)
+  end
+end
+
+frame:SetScript("OnDragStart", function(self)
+  if not ForeverForgeDB.locked then self:StartMoving() end
+end)
+frame:SetScript("OnDragStop", function(self)
+  self:StopMovingOrSizing()
+  local point, _, relative, x, y = self:GetPoint()
+  ForeverForgeDB.point = { point, relative, x, y }
+end)
+
+-- Purchased ranks per talent node, and points spent in all, from the
+-- character's active talent loadout.
+local function talents()
+  if not (C_ClassTalents and C_Traits) then return nil end
+  local ok, config = pcall(C_ClassTalents.GetActiveConfigID)
+  if not ok or not config then return nil end
+  local ranks, spent = {}, 0
+  local info = C_Traits.GetConfigInfo(config)
+  for _, tree in ipairs(info and info.treeIDs or {}) do
+    for _, node in ipairs(C_Traits.GetTreeNodes(tree) or {}) do
+      local n = C_Traits.GetNodeInfo(config, node)
+      local r = n and (n.ranksPurchased or n.currentRank or 0) or 0
+      if r > 0 then
+        ranks[node] = r
+        spent = spent + r
+      end
+    end
+  end
+  return ranks, spent
+end
+
+local function layout(count, hasWarning)
+  local height = 8 + title:GetStringHeight() + 3 + status:GetStringHeight() + 10
+  for i = 1, SHOWN do
+    rows[i]:SetShown(i <= count)
+    if i <= count then height = height + 24 end
+  end
+  warning:SetShown(hasWarning)
+  if hasWarning then height = height + warning:GetStringHeight() + 4 end
+  frame:SetHeight(height)
+end
+
+local function update()
+  local className, _, classID = UnitClass("player")
+  plan = ForeverForgeBuilds and ForeverForgeBuilds[classID]
+  if not plan or not plan.points then
+    title:SetText("|cffffd100ForeverForge|r")
+    status:SetText(("No %s build yet. Choose one on the Talents page in the app, then /reload."):format(className or ""))
+    layout(0, false)
+    return
+  end
+  title:SetText("|cffffd100ForeverForge|r  " .. plan.name)
+  local ranks, spent = talents()
+  if not ranks then
+    status:SetText("Talents aren't available yet.")
+    layout(0, false)
+    return
+  end
+  -- Walk the plan in order: the n-th point in a talent is done once that
+  -- talent has n ranks.
+  local taken, followed, upcoming, planned = {}, 0, {}, {}
+  for i, p in ipairs(plan.points) do
+    taken[p.node] = (taken[p.node] or 0) + 1
+    planned[p.node] = taken[p.node]
+    p.rank = taken[p.node]
+    p.level = FIRST_LEVEL + i - 1
+    if (ranks[p.node] or 0) >= p.rank then
+      if #upcoming == 0 then followed = i end
+    elseif #upcoming < SHOWN then
+      upcoming[#upcoming + 1] = p
+    end
+  end
+  local level = UnitLevel("player")
+  local earned = math.max(0, math.min(level, 60) - FIRST_LEVEL + 1)
+  local unspent = math.max(0, earned - spent)
+  local off = 0
+  for node, r in pairs(ranks) do
+    off = off + math.max(0, r - (planned[node] or 0))
+  end
+  if #upcoming == 0 then
+    status:SetText(("Build complete: all %d points follow the plan."):format(#plan.points))
+  else
+    status:SetText(("%d of %d points follow the plan · %s"):format(followed, #plan.points,
+      unspent > 0 and ("|cff1eff00%d to spend|r"):format(unspent) or "none to spend"))
+  end
+  for i, p in ipairs(upcoming) do
+    local row = rows[i]
+    row.point = p
+    row.icon:SetTexture(p.icon)
+    local ready = level >= p.level and unspent >= i
+    local color = ready and "|cff1eff00" or "|cffa0a0a0"
+    row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
+    row.icon:SetDesaturated(not ready)
+  end
+  if off > 0 then
+    warning:SetText(("%d point%s spent outside this plan."):format(off, off == 1 and " is" or "s are"))
+  end
+  layout(#upcoming, off > 0)
+end
+
+local pending = false
+local function schedule()
+  if pending then return end
+  pending = true
+  C_Timer.After(0.3, function()
+    pending = false
+    update()
+  end)
+end
+
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:RegisterEvent("PLAYER_LEVEL_UP")
+for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "ACTIVE_COMBAT_CONFIG_CHANGED", "PLAYER_TALENT_UPDATE" }) do
+  pcall(frame.RegisterEvent, frame, event)
+end
+frame:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_ENTERING_WORLD" then
+    place()
+    frame:SetShown(not ForeverForgeDB.hidden)
+  end
+  schedule()
+end)
+
+local function setShown(show)
+  ForeverForgeDB.hidden = not show
+  frame:SetShown(show)
+  if show then update() end
+end
+
+local function setLocked(locked)
+  ForeverForgeDB.locked = locked
+  print("ForeverForge: panel " .. (locked and "locked" or "unlocked") .. ".")
+end
+
+-- Minimap button: left-click shows or hides the panel, right-click locks
+-- or unlocks it, drag moves it around the minimap.
+local button = CreateFrame("Button", "ForeverForgeMinimapButton", Minimap)
+button:SetSize(31, 31)
+button:SetFrameStrata("MEDIUM")
+button:SetFrameLevel(8)
+button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+button:RegisterForDrag("LeftButton")
+button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+local background = button:CreateTexture(nil, "BACKGROUND")
+background:SetSize(20, 20)
+background:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+background:SetPoint("TOPLEFT", 7, -5)
+local buttonIcon = button:CreateTexture(nil, "ARTWORK")
+buttonIcon:SetSize(17, 17)
+buttonIcon:SetTexture("Interface\\Icons\\INV_Hammer_20")
+buttonIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+buttonIcon:SetPoint("TOPLEFT", 7, -6)
+local border = button:CreateTexture(nil, "OVERLAY")
+border:SetSize(53, 53)
+border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+border:SetPoint("TOPLEFT")
+
+local function placeButton()
+  local angle = math.rad(ForeverForgeDB.minimapAngle or 200)
+  local radius = (Minimap:GetWidth() / 2) + 5
+  button:ClearAllPoints()
+  button:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+end
+
+button:SetScript("OnDragStart", function(self)
+  self:SetScript("OnUpdate", function()
+    local x, y = GetCursorPosition()
+    local scale = Minimap:GetEffectiveScale()
+    local cx, cy = Minimap:GetCenter()
+    ForeverForgeDB.minimapAngle = math.deg(math.atan2(y / scale - cy, x / scale - cx))
+    placeButton()
+  end)
+end)
+button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+button:SetScript("OnClick", function(_, mouse)
+  if mouse == "RightButton" then
+    setLocked(not ForeverForgeDB.locked)
+  else
+    setShown(not frame:IsShown())
+  end
+end)
+button:SetScript("OnEnter", function(self)
+  GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+  GameTooltip:SetText("ForeverForge")
+  GameTooltip:AddLine(plan and plan.name or "Your talent build from the ForeverForge app", 1, 1, 1, true)
+  GameTooltip:AddLine("Left-click: show or hide the panel", 0.55, 0.77, 1)
+  GameTooltip:AddLine("Right-click: " .. (ForeverForgeDB.locked and "unlock" or "lock") .. " the panel", 0.55, 0.77, 1)
+  GameTooltip:AddLine("Drag: move this button", 0.55, 0.77, 1)
+  GameTooltip:Show()
+end)
+button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+local login = CreateFrame("Frame")
+login:RegisterEvent("PLAYER_LOGIN")
+login:SetScript("OnEvent", function()
+  placeButton()
+  button:SetShown(not ForeverForgeDB.minimapHidden)
+end)
+
+local HELP = {
+  "/ff — show or hide the panel",
+  "/ff lock, /ff unlock — stop or allow dragging the panel",
+  "/ff reset — move the panel back to its starting place",
+  "/ff minimap — show or hide the minimap button",
+}
+
+SLASH_FOREVERFORGE1 = "/foreverforge"
+SLASH_FOREVERFORGE2 = "/ff"
+SlashCmdList.FOREVERFORGE = function(msg)
+  msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+  if msg == "lock" or msg == "unlock" then
+    setLocked(msg == "lock")
+  elseif msg == "reset" then
+    ForeverForgeDB.point = nil
+    place()
+  elseif msg == "minimap" then
+    ForeverForgeDB.minimapHidden = not ForeverForgeDB.minimapHidden
+    button:SetShown(not ForeverForgeDB.minimapHidden)
+    print("ForeverForge: minimap button " .. (ForeverForgeDB.minimapHidden and "hidden. /ff minimap brings it back." or "shown."))
+  elseif msg == "" or msg == "show" or msg == "hide" or msg == "toggle" then
+    setShown(msg == "show" or (msg ~= "hide" and not frame:IsShown()))
+  else
+    print("|cffffd100ForeverForge|r commands:")
+    for _, line in ipairs(HELP) do print("  " .. line) end
+  end
+end

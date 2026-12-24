@@ -285,6 +285,12 @@ select {
 .talent.maxed .rank {
   color: #ffd100;
 }
+.ingame {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
 .lookup {
   padding: 12px;
   border: 1px solid rgb(255 255 255 / 0.1);

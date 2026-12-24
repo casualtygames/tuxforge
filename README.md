@@ -44,7 +44,9 @@ Tooltips show the game's spell description for the current and next rank. The te
 
 Icy Veins doesn't let apps read its guide pages, but its *Open in Calculator* links can be pasted into the import box. They import with the guide's spend order (`…/wow-forever/<class>-talent-calculator#tc-<letters>~<version>`): each letter is one point, mapped to a talent through Icy Veins' static talent data, whose `nodeId` is the game's TraitNode ID. Lookups are kept for an hour.
 
-ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
+**Follow this build in game** (Talents page) writes a ForeverForge addon to the AddOns folder, with the chosen build of each class in `Build.lua`. In game it reads the character's talents through `C_ClassTalents.GetActiveConfigID` and `C_Traits.GetNodeInfo` (the app's talent IDs are TraitNode IDs). It then shows the next points in the plan, how many points are unspent, and any points spent outside the plan. It never learns or changes talents. The app rewrites `Build.lua` when builds change (type `/reload` in game to load it) and removes the folder when the toggle is turned off. It only touches a `ForeverForge` folder that holds its own `.foreverforge-managed` marker, and it hides that folder from the addon list. In game: `/ff` (or `/foreverforge`) shows or hides the panel, `/ff lock`, `/ff unlock`, `/ff reset`, `/ff minimap`, and a draggable minimap button.
+
+Apart from that addon, ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
 
 ## Saved settings (WTF)
 

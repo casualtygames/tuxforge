@@ -132,6 +132,15 @@ export function Talents({ enabled }: { enabled: boolean }) {
     [importing, setImporting] = useState(""),
     [note, setNote] = useState(""),
     [lookup, setLookup] = useState<Lookup | null>(null),
+    [ingame, setIngame] = useState(localStorage.getItem("ingame") === "1"),
+    [ingameError, setIngameError] = useState(""),
+    [picks, setPicks] = useState<Record<number, string>>(() => {
+      try {
+        return JSON.parse(localStorage.getItem("talentpicks") ?? "{}");
+      } catch {
+        return {};
+      }
+    }),
     [hover, setHover] = useState(0);
   useEffect(() => {
     if (!enabled || data) return;
@@ -168,6 +177,41 @@ export function Talents({ enabled }: { enabled: boolean }) {
     });
     if (changed) save(next);
   }, [data]);
+  // Remember the chosen build of each class, for the in-game addon.
+  useEffect(() => {
+    const b = builds.find((b) => b.id === current);
+    if (!b || picks[b.class] === b.id) return;
+    const next = { ...picks, [b.class]: b.id };
+    localStorage.setItem("talentpicks", JSON.stringify(next));
+    setPicks(next);
+  }, [current, builds]);
+  // While the in-game addon is on, keep its plans in step with the chosen
+  // builds.
+  useEffect(() => {
+    if (!data || !ingame) return;
+    const timer = setTimeout(() => {
+      invoke("execute", {
+        action: "ingame_write",
+        args: { builds: plansFor(data, builds, picks) },
+        progress: new Channel(),
+      })
+        .then(() => setIngameError(""))
+        .catch((e) => setIngameError(String(e)));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [data, ingame, builds, picks]);
+  function toggleIngame(on: boolean) {
+    setIngame(on);
+    localStorage.setItem("ingame", on ? "1" : "0");
+    if (!on)
+      invoke("execute", {
+        action: "ingame_remove",
+        args: null,
+        progress: new Channel(),
+      })
+        .then(() => setIngameError(""))
+        .catch((e) => setIngameError(String(e)));
+  }
   function save(next: Build[]) {
     localStorage.setItem("builds", JSON.stringify(next));
     keep(next);
@@ -373,6 +417,24 @@ export function Talents({ enabled }: { enabled: boolean }) {
             {c.name}
           </button>
         ))}
+      </div>
+      <div className="ingame mb-4">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={ingame}
+            onChange={(e) => toggleIngame(e.target.checked)}
+          />
+          Follow this build in game
+        </label>
+        <span className="text-xs text-zinc-400">
+          {ingame
+            ? "The ForeverForge addon shows your next talent for each class's chosen build. After changing a build, type /reload in game. /ff shows or hides the panel; the minimap button does too."
+            : "Adds a small ForeverForge addon that shows your next talent while you level."}
+        </span>
+        {ingameError && (
+          <span className="text-xs text-orange-300">{ingameError}</span>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <select
@@ -891,4 +953,39 @@ function BuildLookup(props: {
       )}
     </section>
   );
+}
+
+/** The chosen build of each class, as plans for the in-game addon: every
+ * point in the order it's taken, with what the addon shows for it. */
+function plansFor(data: Data, builds: Build[], picks: Record<number, string>) {
+  const talents = new Map<number, { t: Talent; tree: Tree }>();
+  for (const tree of data.trees)
+    for (const t of tree.talents) talents.set(t.id, { t, tree });
+  return data.classes.flatMap((c) => {
+    const own = builds.filter((b) => b.class === c.id);
+    const b = own.find((b) => b.id === picks[c.id]) ?? own[0];
+    if (!b || !b.order.length) return [];
+    return [
+      {
+        name: b.name || "Build",
+        class: c.id,
+        className: c.name,
+        points: b.order.flatMap((id) => {
+          const found = talents.get(id);
+          if (!found) return [];
+          const { t, tree } = found;
+          return [
+            {
+              node: t.id,
+              spell: t.spells[0] ?? 0,
+              icon: t.icon,
+              max: t.ranks,
+              name: t.name ?? "Unknown talent",
+              tree: tree.name,
+            },
+          ];
+        }),
+      },
+    ];
+  });
 }

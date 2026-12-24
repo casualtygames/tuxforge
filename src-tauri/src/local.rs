@@ -260,6 +260,10 @@ pub fn scan(base: &Path) -> Result<Vec<Addon>> {
     let mut rows = vec![];
     for e in base.read_dir()? {
         let name = e?.file_name().to_string_lossy().to_string();
+        // The in-game addon the app writes itself isn't managed as an addon.
+        if name == ingame::FOLDER && ingame::managed(&base.join(&name)) {
+            continue;
+        }
         if let Ok(a) = inspect(base, &name) {
             if a.bundle.as_ref().is_none_or(|b| b.owner == a.name) {
                 rows.push(a)

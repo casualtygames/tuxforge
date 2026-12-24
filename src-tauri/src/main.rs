@@ -14,6 +14,7 @@ mod api;
 mod archive;
 mod discover;
 mod game;
+mod ingame;
 mod local;
 mod blp;
 mod builds;
@@ -156,6 +157,9 @@ fn run(
             api::set_channel(&base, id, channel)?;
         }
         "talents" => return talents::load(&base),
+        "ingame_write" => return ingame::write(&base, &args),
+        "ingame_remove" => return ingame::remove(&base),
+        "ingame_status" => return Ok(json!(ingame::installed(&base))),
         "export" => return addonlist::export(&base),
         "import_preview" => return addonlist::preview(&base, &args, progress),
         "dependencies" => return addonlist::dependencies(&base, &args, progress),
