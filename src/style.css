@@ -302,6 +302,27 @@ select {
 .ingame input[type="checkbox"] {
   width: auto;
 }
+.characters {
+  padding: 12px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 8px;
+}
+.characters label {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.characters select {
+  width: auto;
+}
+.character {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+  margin-top: 8px;
+}
 .lookup {
   padding: 12px;
   border: 1px solid rgb(255 255 255 / 0.1);

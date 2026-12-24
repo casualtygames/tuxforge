@@ -37,16 +37,57 @@ fn text(v: &Value, max: usize) -> Result<String> {
     Ok(s.to_string())
 }
 
-/// The plans as Lua: `ForeverForgeBuilds = { [classID] = { name, className, points } }`,
-/// one chosen build per class.
-fn plans(builds: &Value) -> Result<String> {
-    let builds = builds.as_array().context("Missing builds")?;
-    ensure!(builds.len() <= 20, "Too many builds");
-    let mut out = String::from("ForeverForgeBuilds = {\n");
+/// A build id from the app: short, letters and digits only.
+fn build_id(v: &Value) -> Result<String> {
+    let id = text(v, 40)?;
+    ensure!(!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()), "Bad build id");
+    Ok(id)
+}
+
+/// `{ "1": id, "2": id }`, which build each spec follows, as Lua.
+fn specs(v: &Value) -> Result<String> {
+    let mut out = String::from("{ ");
+    for spec in ["1", "2"] {
+        if let Some(id) = v.get(spec).filter(|i| !i.is_null()) {
+            out.push_str(&format!("[{spec}] = {}, ", lua(&build_id(id)?)));
+        }
+    }
+    out.push('}');
+    Ok(out)
+}
+
+/// The plans as Lua:
+/// ```lua
+/// ForeverForgeBuilds = {
+///   plans = { ["<build id>"] = { name, className, points } },
+///   classes = { [classID] = { [1] = "<build id>", [2] = "<build id>" } },
+///   characters = { ["Name-Realm"] = { [1] = "<build id>", [2] = "<build id>" } },
+/// }
+/// ```
+/// Spec 1 is the game's Primary talents, 2 its Secondary. A character's own
+/// choice comes first, then its class's.
+fn plans(args: &Value) -> Result<String> {
+    let builds = args["plans"].as_array().context("Missing builds")?;
+    ensure!(builds.len() <= 60, "Too many builds");
+    let mut out = String::from("ForeverForgeBuilds = {\n  plans = {\n");
     for b in builds {
         out.push_str(&plan(b)?);
     }
-    out.push_str("}\n");
+    out.push_str("  },\n  classes = {\n");
+    let classes = args["classes"].as_object().map(|m| m.iter().collect::<Vec<_>>()).unwrap_or_default();
+    ensure!(classes.len() <= 20, "Too many classes");
+    for (class, picks) in classes {
+        let class: u32 = class.parse().context("Bad class")?;
+        out.push_str(&format!("    [{class}] = {},\n", specs(picks)?));
+    }
+    out.push_str("  },\n  characters = {\n");
+    let characters = args["characters"].as_object().map(|m| m.iter().collect::<Vec<_>>()).unwrap_or_default();
+    ensure!(characters.len() <= 200, "Too many characters");
+    for (name, picks) in characters {
+        ensure!(name.chars().count() <= 80, "Character name too long");
+        out.push_str(&format!("    [{}] = {},\n", lua(name), specs(picks)?));
+    }
+    out.push_str("  },\n}\n");
     Ok(out)
 }
 
@@ -54,14 +95,14 @@ fn plan(build: &Value) -> Result<String> {
     let points = build["points"].as_array().context("Missing points")?;
     ensure!(points.len() <= 60, "Too many points");
     let mut out = format!(
-        "  [{}] = {{\n    name = {},\n    className = {},\n    points = {{\n",
-        build["class"].as_u64().context("Missing class")?,
+        "    [{}] = {{\n      name = {},\n      className = {},\n      points = {{\n",
+        lua(&build_id(&build["id"])?),
         lua(&text(&build["name"], 80)?),
         lua(&text(&build["className"], 40)?),
     );
     for p in points {
         out.push_str(&format!(
-            "      {{ node = {}, spell = {}, icon = {}, max = {}, name = {}, tree = {} }},\n",
+            "        {{ node = {}, spell = {}, icon = {}, max = {}, name = {}, tree = {} }},\n",
             p["node"].as_u64().context("Missing talent")?,
             p["spell"].as_u64().unwrap_or(0),
             p["icon"].as_u64().unwrap_or(134400),
@@ -70,7 +111,7 @@ fn plan(build: &Value) -> Result<String> {
             lua(&text(&p["tree"], 40)?),
         ));
     }
-    out.push_str("    },\n  },\n");
+    out.push_str("      },\n    },\n");
     Ok(out)
 }
 
@@ -81,8 +122,7 @@ fn write_file(path: &Path, data: &str) -> Result<()> {
     Ok(())
 }
 
-/// Installs or updates the addon with `args.builds`: the chosen build of
-/// each class.
+/// Installs or updates the addon with the chosen builds (see `plans`).
 pub fn write(base: &Path, args: &Value) -> Result<Value> {
     let dir = base.join(FOLDER);
     if dir.exists() {
@@ -101,7 +141,7 @@ pub fn write(base: &Path, args: &Value) -> Result<Value> {
     );
     write_file(&dir.join("ForeverForge.toc"), &toc)?;
     write_file(&dir.join("ForeverForge.lua"), CODE)?;
-    write_file(&dir.join("Build.lua"), &plans(&args["builds"])?)?;
+    write_file(&dir.join("Build.lua"), &plans(args)?)?;
     Ok(Value::Null)
 }
 
@@ -120,18 +160,56 @@ pub fn installed(base: &Path) -> bool {
     managed(&base.join(FOLDER))
 }
 
+/// The characters the addon has seen, from its saved settings in each WoW
+/// account (`_forever_/WTF/Account/*/SavedVariables/ForeverForge.lua`, which
+/// the game writes on logout and /reload). Read only.
+pub fn characters(base: &Path) -> Result<Value> {
+    let flavor = base.parent().and_then(Path::parent).context("Unexpected AddOns location")?;
+    let accounts = flavor.join("WTF").join("Account");
+    let mut found = vec![];
+    for account in std::fs::read_dir(&accounts).into_iter().flatten().flatten() {
+        let file = account.path().join("SavedVariables").join("ForeverForge.lua");
+        let Ok(meta) = std::fs::metadata(&file) else { continue };
+        if !meta.is_file() || meta.len() > 4 << 20 {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        let Ok(vars) = savedvars::parse(&text) else { continue };
+        let Some(chars) = vars["ForeverForgeDB"]["characters"].as_object() else { continue };
+        for (key, c) in chars {
+            if !c.is_object() {
+                continue;
+            }
+            let mut c = c.clone();
+            c["key"] = json!(key);
+            found.push(c);
+        }
+    }
+    // Most recently played first.
+    found.sort_by(|a, b| b["time"].as_f64().unwrap_or(0.0).total_cmp(&a["time"].as_f64().unwrap_or(0.0)));
+    Ok(json!(found))
+}
+
 #[test]
 fn writes_and_removes_only_its_own_folder() -> Result<()> {
     let base = std::env::temp_dir().join(format!("ff-ingame-{}", std::process::id()));
     std::fs::create_dir_all(&base)?;
-    let build = json!({"builds": [{"name": "Frost \"leveling\"\\", "class": 8, "className": "Mage", "points": [
-        {"node": 105958, "spell": 12282, "icon": 132282, "max": 3, "name": "Improved Heroic Strike", "tree": "Arms"}
-    ]}]});
+    let build = json!({
+        "plans": [{"id": "abc1", "name": "Frost \"leveling\"\\", "className": "Mage", "points": [
+            {"node": 105958, "spell": 12282, "icon": 132282, "max": 3, "name": "Improved Heroic Strike", "tree": "Arms"}
+        ]}],
+        "classes": {"8": {"1": "abc1"}},
+        "characters": {"Jaina-Forever \"EU\"": {"1": "abc1", "2": "abc1"}},
+    });
     write(&base, &build)?;
     let plan = std::fs::read_to_string(base.join(FOLDER).join("Build.lua"))?;
     assert!(plan.contains(r#"name = "Frost \"leveling\"\\","#), "{plan}");
     assert!(plan.contains("node = 105958"));
-    assert!(plan.starts_with("ForeverForgeBuilds = {\n  [8] = {"), "{plan}");
+    assert!(plan.starts_with("ForeverForgeBuilds = {\n  plans = {\n    [\"abc1\"] = {"), "{plan}");
+    assert!(plan.contains(r#"[8] = { [1] = "abc1", }"#), "{plan}");
+    assert!(plan.contains(r#"["Jaina-Forever \"EU\""] = { [1] = "abc1", [2] = "abc1", }"#), "{plan}");
+    // Ids that could break out of the Lua string are refused.
+    assert!(write(&base, &json!({"plans": [], "classes": {"8": {"1": "a\"b"}}})).is_err());
     assert!(installed(&base));
     remove(&base)?;
     assert!(!base.join(FOLDER).exists());

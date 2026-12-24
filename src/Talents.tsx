@@ -179,13 +179,8 @@ export function Talents({ enabled }: { enabled: boolean }) {
     [lookup, setLookup] = useState<Lookup | null>(null),
     [ingame, setIngame] = useState(localStorage.getItem("ingame") === "1"),
     [ingameError, setIngameError] = useState(""),
-    [picks, setPicks] = useState<Record<number, string>>(() => {
-      try {
-        return JSON.parse(localStorage.getItem("talentpicks") ?? "{}");
-      } catch {
-        return {};
-      }
-    }),
+    [picks, setPicks] = useState<Picks>(loadPicks),
+    [characters, setCharacters] = useState<Character[] | null>(null),
     [hover, setHover] = useState(0);
   // Show the trees last read straight away (kept in memory, or saved on
   // disk from an earlier run), then check in the background whether the
@@ -255,14 +250,43 @@ export function Talents({ enabled }: { enabled: boolean }) {
     });
     if (changed) save(next);
   }, [data]);
-  // Remember the chosen build of each class, for the in-game addon.
-  useEffect(() => {
-    const b = builds.find((b) => b.id === current);
-    if (!b || picks[b.class] === b.id) return;
-    const next = { ...picks, [b.class]: b.id };
+  function choose(next: Picks) {
     localStorage.setItem("talentpicks", JSON.stringify(next));
     setPicks(next);
-  }, [current, builds]);
+  }
+  /** Sets which build a class's spec follows in game ("" for none). */
+  function pickForClass(cls: number, spec: Spec, id: string) {
+    choose({
+      ...picks,
+      classes: {
+        ...picks.classes,
+        [cls]: { ...picks.classes[cls], [spec]: id || undefined },
+      },
+    });
+  }
+  /** Sets a character's own build for a spec ("" for its class's). */
+  function pickForCharacter(key: string, spec: Spec, id: string) {
+    choose({
+      ...picks,
+      characters: {
+        ...picks.characters,
+        [key]: { ...picks.characters[key], [spec]: id || undefined },
+      },
+    });
+  }
+  // The characters the addon has seen, from its saved settings.
+  function loadCharacters() {
+    invoke<Character[]>("execute", {
+      action: "ingame_characters",
+      args: null,
+      progress: new Channel(),
+    })
+      .then(setCharacters)
+      .catch(() => setCharacters([]));
+  }
+  useEffect(() => {
+    if (enabled && ingame) loadCharacters();
+  }, [enabled, ingame]);
   // While the in-game addon is on, keep its plans in step with the chosen
   // builds.
   useEffect(() => {
@@ -270,7 +294,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
     const timer = setTimeout(() => {
       invoke("execute", {
         action: "ingame_write",
-        args: { builds: plansFor(data, builds, picks) },
+        args: plansFor(data, builds, picks),
         progress: new Channel(),
       })
         .then(() => setIngameError(""))
@@ -534,17 +558,29 @@ export function Talents({ enabled }: { enabled: boolean }) {
             checked={ingame}
             onChange={(e) => toggleIngame(e.target.checked)}
           />
-          Follow this build in game
+          Follow builds in game
         </label>
         <span className="text-xs text-zinc-400">
           {ingame
-            ? "The ForeverForge addon shows your next talent for each class's chosen build. Its panel and the glow in the talent window appear while you have a point to spend. After changing a build, type /reload in game. /ff or the minimap button turns the panel on or off."
+            ? "The ForeverForge addon shows your next talent for the build your active spec follows. Its panel and the glow in the talent window appear while you have a point to spend. After changing a build, type /reload in game. /ff or the minimap button turns the panel on or off."
             : "Adds a small ForeverForge addon that shows your next talent while you level."}
         </span>
         {ingameError && (
           <span className="text-xs text-orange-300">{ingameError}</span>
         )}
       </div>
+      {ingame && (
+        <InGame
+          data={data}
+          cls={cls}
+          builds={builds}
+          picks={picks}
+          characters={characters}
+          onPickClass={pickForClass}
+          onPickCharacter={pickForCharacter}
+          onRefresh={loadCharacters}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <select
           aria-label="Build"
@@ -1089,37 +1125,269 @@ function BuildLookup(props: {
   );
 }
 
-/** The chosen build of each class, as plans for the in-game addon: every
- * point in the order it's taken, with what the addon shows for it. */
-function plansFor(data: Data, builds: Build[], picks: Record<number, string>) {
+/** Spec 1 is the game's Primary talents, 2 its Secondary. */
+type Spec = 1 | 2;
+const SPECS: Spec[] = [1, 2];
+const SPEC_NAMES = { 1: "Primary", 2: "Secondary" };
+type SpecPicks = { 1?: string; 2?: string };
+/** Which build each spec follows in game: per class, and per character
+ * where one has its own. */
+type Picks = {
+  classes: Record<number, SpecPicks>;
+  characters: Record<string, SpecPicks>;
+};
+/** A character as the in-game addon last saw it. */
+type Character = {
+  key: string;
+  name?: string;
+  realm?: string;
+  classID?: number;
+  className?: string;
+  level?: number;
+  spec?: number;
+  /** Applied ranks per talent, per spec ("1", "2"). */
+  specs?: Record<string, Record<string, number>>;
+  time?: number;
+};
+
+function loadPicks(): Picks {
+  try {
+    const v = JSON.parse(localStorage.getItem("talentpicks") ?? "{}");
+    if (v && typeof v === "object" && "classes" in v)
+      return { classes: v.classes ?? {}, characters: v.characters ?? {} };
+    // Saved before both specs: one build per class, for Primary.
+    const classes: Record<number, SpecPicks> = {};
+    for (const [c, id] of Object.entries(v ?? {}))
+      if (typeof id === "string") classes[Number(c)] = { 1: id };
+    return { classes, characters: {} };
+  } catch {
+    return { classes: {}, characters: {} };
+  }
+}
+
+/** The build a class's spec follows: the one chosen, or for Primary the
+ * class's first build. */
+function classBuild(picks: Picks, builds: Build[], cls: number, spec: Spec) {
+  const own = builds.filter((b) => b.class === cls);
+  return (
+    own.find((b) => b.id === picks.classes[cls]?.[spec]) ??
+    (spec === 1 ? own[0] : undefined)
+  );
+}
+/** The build a character's spec follows: its own choice, or its class's. */
+function characterBuild(
+  picks: Picks,
+  builds: Build[],
+  ch: Character,
+  spec: Spec,
+) {
+  const own = builds.filter((b) => b.class === ch.classID);
+  return (
+    own.find((b) => b.id === picks.characters[ch.key]?.[spec]) ??
+    classBuild(picks, builds, ch.classID ?? 0, spec)
+  );
+}
+
+/** How far applied ranks are through a build's order, read the way the
+ * addon reads it: the n-th point in a talent is done once it has n ranks. */
+function progress(order: number[], ranks: Record<string, number>) {
+  const taken = new Map<number, number>();
+  let followed = 0;
+  let next: number | undefined;
+  order.forEach((id, i) => {
+    const n = (taken.get(id) ?? 0) + 1;
+    taken.set(id, n);
+    if ((ranks[id] ?? 0) >= n) {
+      if (next === undefined) followed = i + 1;
+    } else if (next === undefined) next = id;
+  });
+  let off = 0;
+  for (const [id, r] of Object.entries(ranks))
+    off += Math.max(0, r - (taken.get(Number(id)) ?? 0));
+  return { followed, total: order.length, off, next };
+}
+
+/** What the in-game addon follows: for the chosen class, which build each
+ * spec follows, and the characters the addon has seen, with how far each
+ * is through its build and a build of its own if wanted. */
+function InGame(props: {
+  data: Data;
+  cls: number;
+  builds: Build[];
+  picks: Picks;
+  characters: Character[] | null;
+  onPickClass: (cls: number, spec: Spec, id: string) => void;
+  onPickCharacter: (key: string, spec: Spec, id: string) => void;
+  onRefresh: () => void;
+}) {
+  const { data, cls, builds, picks, characters } = props;
+  const own = builds.filter((b) => b.class === cls);
+  const className = data.classes.find((c) => c.id === cls)?.name ?? "";
+  const name = (id: number) => {
+    for (const tree of data.trees)
+      for (const t of tree.talents) if (t.id === id) return t.name ?? "?";
+    return "?";
+  };
+  const mine = (characters ?? []).filter((c) => c.classID === cls);
+  return (
+    <section className="characters mb-4">
+      <div className="flex flex-wrap items-center gap-3">
+        {SPECS.map((spec) => (
+          <label key={spec} className="flex items-center gap-2 text-sm">
+            {className} {SPEC_NAMES[spec]} talents follow
+            <select
+              value={classBuild(picks, builds, cls, spec)?.id ?? ""}
+              onChange={(e) => props.onPickClass(cls, spec, e.target.value)}
+            >
+              {spec === 2 && <option value="">No build</option>}
+              {own.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        {!own.length && (
+          <span className="text-xs text-zinc-400">
+            No {className} builds yet.
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-2 mt-3">
+        <strong className="text-sm">Your {className} characters</strong>
+        <span className="flex-1" />
+        <button className="chip" onClick={props.onRefresh}>
+          <RotateCcw />
+          Refresh
+        </button>
+      </div>
+      {characters && !characters.length && (
+        <p className="text-xs text-zinc-400 mt-2">
+          Characters appear here after you play them with the addon on. The game
+          saves them when you log out or type /reload.
+        </p>
+      )}
+      {characters && characters.length > 0 && !mine.length && (
+        <p className="text-xs text-zinc-400 mt-2">
+          No {className} characters seen yet.
+        </p>
+      )}
+      {mine.map((ch) => (
+        <div key={ch.key} className="character">
+          <div className="text-sm">
+            <strong>{ch.name ?? ch.key}</strong>
+            <span className="text-zinc-400">
+              {ch.realm ? " · " + ch.realm : ""} · level {ch.level ?? "?"}
+              {ch.specs?.["2"] &&
+                " · playing " + SPEC_NAMES[ch.spec === 2 ? 2 : 1].toLowerCase()}
+              {ch.time
+                ? " · seen " + new Date(ch.time * 1000).toLocaleDateString()
+                : ""}
+            </span>
+          </div>
+          {SPECS.filter((spec) => ch.specs?.[String(spec)]).map((spec) => {
+            const b = characterBuild(picks, builds, ch, spec);
+            const p = b && progress(b.order, ch.specs?.[String(spec)] ?? {});
+            const fallback = classBuild(picks, builds, cls, spec);
+            return (
+              <div key={spec} className="flex flex-wrap items-center gap-2">
+                {ch.specs?.["2"] && (
+                  <span className="text-xs text-zinc-400 w-20">
+                    {SPEC_NAMES[spec]}
+                  </span>
+                )}
+                <select
+                  aria-label={"Build for " + (ch.name ?? ch.key)}
+                  value={picks.characters[ch.key]?.[spec] ?? ""}
+                  onChange={(e) =>
+                    props.onPickCharacter(ch.key, spec, e.target.value)
+                  }
+                >
+                  <option value="">
+                    {fallback
+                      ? "Class build: " + fallback.name
+                      : "Class build (none)"}
+                  </option>
+                  {own.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                {p && (
+                  <span className="text-xs">
+                    {p.followed} of {p.total} points follow it
+                    {p.next !== undefined && " · next: " + name(p.next)}
+                    {p.off > 0 && (
+                      <span className="text-orange-300">
+                        {" "}
+                        · {p.off} point{p.off === 1 ? "" : "s"} off the plan
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** What the in-game addon gets: every build it may follow, which build
+ * each class's spec follows, and characters' own choices. */
+function plansFor(data: Data, builds: Build[], picks: Picks) {
   const talents = new Map<number, { t: Talent; tree: Tree }>();
   for (const tree of data.trees)
     for (const t of tree.talents) talents.set(t.id, { t, tree });
-  return data.classes.flatMap((c) => {
-    const own = builds.filter((b) => b.class === c.id);
-    const b = own.find((b) => b.id === picks[c.id]) ?? own[0];
-    if (!b || !b.order.length) return [];
-    return [
-      {
-        name: b.name || "Build",
-        class: c.id,
-        className: c.name,
-        points: b.order.flatMap((id) => {
-          const found = talents.get(id);
-          if (!found) return [];
-          const { t, tree } = found;
-          return [
-            {
-              node: t.id,
-              spell: t.spells[0] ?? 0,
-              icon: t.icon,
-              max: t.ranks,
-              name: t.name ?? "Unknown talent",
-              tree: tree.name,
-            },
-          ];
-        }),
-      },
-    ];
-  });
+  const used = new Set<string>();
+  const classes: Record<number, SpecPicks> = {};
+  for (const c of data.classes) {
+    const chosen: SpecPicks = {};
+    for (const spec of SPECS) {
+      const b = classBuild(picks, builds, c.id, spec);
+      if (b?.order.length) {
+        chosen[spec] = b.id;
+        used.add(b.id);
+      }
+    }
+    if (chosen[1] || chosen[2]) classes[c.id] = chosen;
+  }
+  const characters: Record<string, SpecPicks> = {};
+  for (const [key, own] of Object.entries(picks.characters)) {
+    const chosen: SpecPicks = {};
+    for (const spec of SPECS) {
+      const b = builds.find((b) => b.id === own[spec]);
+      if (b?.order.length) {
+        chosen[spec] = b.id;
+        used.add(b.id);
+      }
+    }
+    if (chosen[1] || chosen[2]) characters[key] = chosen;
+  }
+  const plans = builds
+    .filter((b) => used.has(b.id))
+    .map((b) => ({
+      id: b.id,
+      name: b.name || "Build",
+      className: data.classes.find((c) => c.id === b.class)?.name ?? "",
+      points: b.order.flatMap((id) => {
+        const found = talents.get(id);
+        if (!found) return [];
+        const { t, tree } = found;
+        return [
+          {
+            node: t.id,
+            spell: t.spells[0] ?? 0,
+            icon: t.icon,
+            max: t.ranks,
+            name: t.name ?? "Unknown talent",
+            tree: tree.name,
+          },
+        ];
+      }),
+    }));
+  return { plans, classes, characters };
 }

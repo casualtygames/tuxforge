@@ -12,7 +12,7 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 - **Find new addons.** Search Forever addons, see what's inside before installing, and install with one click. Missing dependencies are found for you.
 - **Plan talents.** Build your talent tree on the real Forever trees, read from your own game, with icons and full tooltips.
 - **Import builds.** Browse popular community builds and leveling orders from Talents Forever, or paste links from Talents Forever, ForeverTalent or Icy Veins.
-- **Follow your build in game.** An optional small addon shows your next talent while you level and makes it glow in the talent window.
+- **Follow your build in game.** An optional small addon shows your next talent while you level and makes it glow in the talent window. It follows a build per spec, and the app shows each of your characters' progress.
 - **Back up your settings.** Save and restore your UI layouts, keybindings and addon settings.
 - **Share your setup.** Export your addon list and install it all on another PC.
 - **Updates itself.** New versions of ForeverForge install from inside the app.

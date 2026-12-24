@@ -2,7 +2,8 @@
 -- The app writes the plan to Build.lua; this file only reads your talents
 -- and shows what to take next. It never learns or changes talents itself.
 
-local plan -- this character's class's build, from ForeverForgeBuilds
+local plan -- the build this character follows in its active spec, from ForeverForgeBuilds
+local planSpec = 1 -- which talents it's for: 1 the game's Primary, 2 its Secondary
 local nextPoint -- the next planned point, while there's a point to spend
 local upcomingPoint -- the next planned point, whether or not it can be taken yet
 local canSpend = false -- the panel only shows while this is true
@@ -131,6 +132,84 @@ local function talents()
   return ranks, spent
 end
 
+local SPEC_NAMES = { "Primary", "Secondary" }
+
+-- "Name-Realm", how the app names this character.
+local function characterKey()
+  local name = UnitName("player")
+  if not name then return nil end
+  return name .. "-" .. (GetRealmName and GetRealmName() or "")
+end
+
+-- The active talents: 1 Primary or 2 Secondary.
+local function activeSpec()
+  local ok, group = pcall(function()
+    return C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup()
+  end)
+  return (ok and group == 2) and 2 or 1
+end
+
+local function dualSpec()
+  return GetNumSpecGroups and (GetNumSpecGroups() or 1) > 1
+end
+
+-- The build for this character's active spec: its own choice in the app,
+-- or else its class's.
+local function choosePlan(classID)
+  local data = ForeverForgeBuilds
+  local spec = activeSpec()
+  if not (data and data.plans) then return nil, spec end
+  local mine = data.characters and data.characters[characterKey() or ""]
+  local class = data.classes and data.classes[classID]
+  local id = (mine and mine[spec]) or (class and class[spec])
+  return id and data.plans[id], spec
+end
+
+-- Applied ranks per talent node in a talent config.
+local function appliedRanks(config)
+  local ranks = {}
+  local info = config and C_Traits.GetConfigInfo(config)
+  for _, tree in ipairs(info and info.treeIDs or {}) do
+    for _, node in ipairs(C_Traits.GetTreeNodes(tree) or {}) do
+      local n = C_Traits.GetNodeInfo(config, node)
+      local r = n and (n.activeRank or n.ranksPurchased or 0) or 0
+      if r > 0 then ranks[node] = r end
+    end
+  end
+  return ranks
+end
+
+-- Notes this character's level and talents in the addon's saved settings,
+-- which the game writes on logout and /reload. The app reads them to show
+-- your characters and how far each is through its build.
+local function saveCharacter()
+  if not (C_Traits and C_ClassTalents) then return end
+  local key = characterKey()
+  if not key then return end
+  local className, _, classID = UnitClass("player")
+  local specs = {}
+  for group = 1, dualSpec() and 2 or 1 do
+    local ok, config = pcall(function()
+      return C_SpecializationInfo and C_SpecializationInfo.GetCombatConfigIDForSpecGroup(group)
+    end)
+    if (not ok or not config) and group == activeSpec() then
+      ok, config = pcall(C_ClassTalents.GetActiveConfigID)
+    end
+    if ok and config then specs[group] = appliedRanks(config) end
+  end
+  ForeverForgeDB.characters = ForeverForgeDB.characters or {}
+  ForeverForgeDB.characters[key] = {
+    name = UnitName("player"),
+    realm = GetRealmName and GetRealmName() or "",
+    classID = classID,
+    className = className,
+    level = UnitLevel("player"),
+    spec = activeSpec(),
+    specs = specs,
+    time = time(),
+  }
+end
+
 local function layout(count, hasWarning)
   local height = 8 + title:GetStringHeight() + 3 + status:GetStringHeight() + 10
   for i = 1, SHOWN do
@@ -146,14 +225,18 @@ local function refresh()
   nextPoint, upcomingPoint, canSpend = nil, nil, false
   if placeGlow then placeGlow() end
   local className, _, classID = UnitClass("player")
-  plan = ForeverForgeBuilds and ForeverForgeBuilds[classID]
+  plan, planSpec = choosePlan(classID)
   if not plan or not plan.points then
+    plan = nil
     title:SetText("|cffffd100ForeverForge|r")
-    status:SetText(("No %s build yet. Choose one on the Talents page in the app, then /reload."):format(className or ""))
+    status:SetText(planSpec == 2
+      and "No build chosen for your Secondary talents. Choose one on the Talents page in the app, then /reload."
+      or ("No %s build yet. Choose one on the Talents page in the app, then /reload."):format(className or ""))
     layout(0, false)
     return
   end
-  title:SetText("|cffffd100ForeverForge|r  " .. plan.name)
+  title:SetText("|cffffd100ForeverForge|r  " .. plan.name
+    .. (dualSpec() and ("  |cffa0a0a0(" .. SPEC_NAMES[planSpec] .. ")|r") or ""))
   local ranks, spent = talents()
   if not ranks then
     status:SetText("Talents aren't available yet.")
@@ -306,14 +389,20 @@ for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "TRAIT_NO
   pcall(frame.RegisterEvent, frame, event)
 end
 frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("PLAYER_LOGOUT")
 frame:SetScript("OnEvent", function(_, event, name)
   if event == "ADDON_LOADED" then
     if name == "Blizzard_PlayerSpells" then hookTalents() end
     return
   end
+  if event == "PLAYER_LOGOUT" then
+    pcall(saveCharacter)
+    return
+  end
   if event == "PLAYER_ENTERING_WORLD" then
     hookTalents()
     place()
+    C_Timer.After(3, function() pcall(saveCharacter) end)
   end
   schedule()
 end)
@@ -326,7 +415,9 @@ local function setShown(show)
   if not show then
     print("ForeverForge: panel off. /ff or the minimap button turns it back on.")
   elseif not plan then
-    print(("ForeverForge: no %s build yet. Choose one on the Talents page in the app, then /reload."):format(UnitClass("player")))
+    print(planSpec == 2
+      and "ForeverForge: no build chosen for your Secondary talents. Choose one on the Talents page in the app, then /reload."
+      or ("ForeverForge: no %s build yet. Choose one on the Talents page in the app, then /reload."):format(UnitClass("player")))
   elseif not canSpend then
     local p = upcomingPoint
     print("ForeverForge: no talent points to spend. The panel appears when you have one"

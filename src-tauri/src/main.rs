@@ -16,6 +16,7 @@ mod discover;
 mod game;
 mod ingame;
 mod local;
+mod savedvars;
 mod blp;
 mod builds;
 mod casc;
@@ -161,6 +162,7 @@ fn run(
         "ingame_write" => return ingame::write(&base, &args),
         "ingame_remove" => return ingame::remove(&base),
         "ingame_status" => return Ok(json!(ingame::installed(&base))),
+        "ingame_characters" => return ingame::characters(&base),
         "export" => return addonlist::export(&base),
         "import_preview" => return addonlist::preview(&base, &args, progress),
         "dependencies" => return addonlist::dependencies(&base, &args, progress),

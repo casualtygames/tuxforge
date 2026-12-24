@@ -6,6 +6,9 @@ developers.
 
 ## Unreleased
 
+- Both specs in game: choose a build for each class's Primary and Secondary talents, and the ForeverForge addon follows whichever spec is active.
+- Your characters on the Talents page: the addon notes each character's level and talents when you log out, and the app shows how far each is through its build, its next talent and any points off the plan. Give a character its own build if it shouldn't follow its class's.
+- Fixed: backups of one folder said "1 folders".
 ## 1.1.0
 
 - New Talents page: plan builds for every class on Forever's own talent trees (all 467 talents, including Forever's new ones like Spearing Strike and Fingers of Frost), read straight from your installed game so they always match your version, with the game's icons, tree artwork and prerequisite arrows. Tooltips show each talent's description with its numbers for the current rank and the next. Set your level to see what to take next, save several builds per class, and share them with build codes or as the game's v9_ codes. After the first visit the page opens straight away, and checks in the background for a new game build or hotfixes.
