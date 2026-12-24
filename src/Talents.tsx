@@ -12,11 +12,9 @@ import {
 import {
   decodeLink,
   autoOrder,
-  BUILD_SITES,
   slug,
   prereqsMet,
   encodeGameCode,
-  icyVeinsGuides,
   isIcyVeins,
   pointSplit,
   type Prereq,
@@ -782,7 +780,6 @@ function BuildLookup(props: {
   const shown = (result?.builds ?? []).filter(
     (b) => kind === "All" || b.kind === kind,
   );
-  const cls = slug(className);
   const own = trees.filter(
     (t) => t.class === classes.find((c) => c.name === className)?.id,
   );
@@ -892,38 +889,6 @@ function BuildLookup(props: {
           ))}
         </div>
       )}
-      <div className="mt-3">
-        <div className="text-sm text-zinc-400 mb-1">
-          Icy Veins guides keep the guide's exact leveling order. Open one,
-          click <em>Open in Calculator</em> under its talent build, then copy
-          that page's address and paste it in the box above.
-        </div>
-        {icyVeinsGuides(cls).map((g) => (
-          <div key={g.spec} className="lookup-row">
-            <div className="flex-1">{g.spec}</div>
-            <button className="chip" onClick={() => props.onOpen(g.leveling)}>
-              <ExternalLink />
-              Leveling guide
-            </button>
-            <button className="chip" onClick={() => props.onOpen(g.endgame)}>
-              <ExternalLink />
-              Endgame talents
-            </button>
-          </div>
-        ))}
-        <div className="flex flex-wrap gap-2 mt-2 text-sm">
-          {BUILD_SITES.map((s) => (
-            <button
-              key={s.name}
-              className="chip"
-              onClick={() => props.onOpen(s.url(cls))}
-            >
-              <ExternalLink />
-              {s.name} calculator
-            </button>
-          ))}
-        </div>
-      </div>
     </section>
   );
 }

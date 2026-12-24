@@ -258,67 +258,6 @@ export function autoOrder(
 }
 
 /** Pages listing WoW Forever builds, per class slug. */
-/** Icy Veins' WoW Forever guides per class: spec and role, as in their
- * page addresses. */
-const ICY_VEINS_SPECS: Record<string, [string, string][]> = {
-  druid: [
-    ["balance", "ranged-dps"],
-    ["feral", "melee-dps-and-tank"],
-    ["restoration", "healer"],
-  ],
-  hunter: [
-    ["beast-mastery", "ranged-dps"],
-    ["marksmanship", "ranged-dps"],
-    ["survival", "melee-dps"],
-  ],
-  mage: [
-    ["arcane", "ranged-dps"],
-    ["fire", "ranged-dps"],
-    ["frost", "ranged-dps"],
-  ],
-  paladin: [
-    ["holy", "healer"],
-    ["protection", "tank"],
-    ["retribution", "melee-dps"],
-  ],
-  priest: [
-    ["discipline", "healer"],
-    ["holy", "healer"],
-    ["shadow", "ranged-dps"],
-  ],
-  rogue: [
-    ["assassination", "melee-dps"],
-    ["combat", "melee-dps"],
-    ["subtlety", "melee-dps"],
-  ],
-  shaman: [
-    ["elemental", "ranged-dps"],
-    ["enhancement", "melee-dps"],
-    ["restoration", "healer"],
-  ],
-  warlock: [
-    ["affliction", "ranged-dps"],
-    ["demonology", "ranged-dps"],
-    ["destruction", "ranged-dps"],
-  ],
-  warrior: [
-    ["arms", "melee-dps"],
-    ["fury", "melee-dps"],
-    ["protection", "tank"],
-  ],
-};
-const ICY_VEINS = "https://www.icy-veins.com/wow-forever/";
-/** Icy Veins guide pages for a class ("warrior"). */
-export function icyVeinsGuides(cls: string) {
-  return (ICY_VEINS_SPECS[cls] ?? []).map(([spec, role]) => ({
-    spec: spec
-      .split("-")
-      .map((w) => w[0].toUpperCase() + w.slice(1))
-      .join(" "),
-    leveling: `${ICY_VEINS}${spec}-${cls}-leveling`,
-    endgame: `${ICY_VEINS}${spec}-${cls}-${role}-pve-spec-builds-talents`,
-  }));
-}
 /** Whether text is an Icy Veins link, which the app decodes with Icy
  * Veins' talent data. */
 export function isIcyVeins(raw: string) {
@@ -334,23 +273,3 @@ export function pointSplit(
     .map((t) => t.talents.reduce((n, x) => n + (ranks.get(x.id) ?? 0), 0))
     .join(" / ");
 }
-
-export const BUILD_SITES: { name: string; url: (cls: string) => string }[] = [
-  {
-    name: "Icy Veins",
-    url: (cls) =>
-      "https://www.icy-veins.com/wow-forever/" + cls + "-talent-calculator",
-  },
-  {
-    name: "Talents Forever",
-    url: (cls) => "https://talentsforever.com/" + cls,
-  },
-  {
-    name: "ForeverTalent",
-    url: (cls) => "https://forevertalents.net/" + cls + "/",
-  },
-  {
-    name: "Forever Calc",
-    url: (cls) => "https://forevercalc.com/" + cls + "/",
-  },
-];

@@ -8,10 +8,10 @@ developers.
 
 - Find builds now lists Talents Forever's most popular community builds for each class (about 40 per class, sorted into leveling, PvE and PvP), each importable in one click.
 - Fixed: buttons that open a website or folder did nothing in the AppImage. The browser launcher inherited the AppImage's bundled libraries; programs on your system now start with a clean environment.
-- Find builds on the Talents page: look up ForeverTalent's published build for a class and import it in one click, or open any spec's Icy Veins leveling or endgame guide. Icy Veins calculator links import with the guide's exact leveling order.
+- Find builds on the Talents page: look up ForeverTalent's published build for a class and import it in one click, and paste Icy Veins calculator links, which import with the guide's exact leveling order.
 - Talent tooltips show each talent's description with its numbers for the current rank, plus the next rank's.
 - Talents now use Forever's real talent trees (467 talents, including Forever's new ones like Spearing Strike and Fingers of Frost), all named and with icons.
-- Import builds from ForeverTalent links and the game's own v9_ build codes, and copy any build as a v9_ code. Imported builds get an automatic leveling order. Buttons open WoW Forever build pages on Icy Veins, ForeverTalent and Forever Calc.
+- Import builds from ForeverTalent links and the game's own v9_ build codes, and copy any build as a v9_ code. Imported builds get an automatic leveling order.
 - ForeverForge remembers its window size and whether it was maximized, and its position where the desktop allows it.
 - New Talents page: plan builds for every class on Forever's own talent trees, read straight from your installed game so they always match your version, with the game's icons, tree artwork and prerequisite arrows. Set your level to see what to take next, save several builds per class, and share them with build codes.
 - Beta and alpha releases per addon: choose which releases each addon updates to. Addons that only publish betas (like RushForever) now say so, with a button to allow them, instead of an error.

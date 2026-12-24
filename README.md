@@ -40,7 +40,9 @@ Tooltips show the game's spell description for the current and next rank. The te
 
 **Find builds** looks up published builds for the chosen class from sites that allow apps:
 - Talents Forever's most popular community builds, by leveling, PvE and PvP (talentsforever.com/<class>/builds). Their links (`/<class>/<level>/<tree>-<tree>-<tree>-<version>`) carry one rank digit per talent in tier-then-column order. A build whose per-tree points don't match this game version can't be imported.
-- ForeverTalent's leveling build (forevertalents.net/builds/). It also lists each spec's Icy Veins leveling and endgame guides. Icy Veins doesn't let apps read its guide pages, so those open in the browser. Their *Open in Calculator* links (`…/wow-forever/<class>-talent-calculator#tc-<letters>~<version>`) import with the guide's spend order: each letter is one point, mapped to a talent through Icy Veins' static talent data (`static.icy-veins.com/r2/icydb/wowf/talents/<version>/<class>.json`, whose `nodeId` is the game's TraitNode ID). Lookups are kept for an hour.
+- ForeverTalent's leveling build (forevertalents.net/builds/).
+
+Icy Veins doesn't let apps read its guide pages, but its *Open in Calculator* links can be pasted into the import box. They import with the guide's spend order (`…/wow-forever/<class>-talent-calculator#tc-<letters>~<version>`): each letter is one point, mapped to a talent through Icy Veins' static talent data, whose `nodeId` is the game's TraitNode ID. Lookups are kept for an hour.
 
 ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
 
