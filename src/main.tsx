@@ -117,7 +117,11 @@ const describe = (b: Backup) =>
         a.name +
         " " +
         a.version +
-        (a.bundle ? " (" + a.bundle.folders.length + " folders)" : ""),
+        (a.bundle
+          ? " (" +
+            a.bundle.folders.length +
+            (a.bundle.folders.length === 1 ? " folder)" : " folders)")
+          : ""),
     )
     .join(", ");
 type Progress = { done: number; total: number; name: string };

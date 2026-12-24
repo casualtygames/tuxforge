@@ -21,7 +21,9 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 
 ![Planning a build on Forever's talent trees](docs/screenshots/talents.jpg)
 
-![Discover: search and install Forever addons](docs/screenshots/discover.png)
+![Discover: the most popular Forever addons, ready to review and install](docs/screenshots/discover.png)
+
+![Backups: undo any update, and save your UI settings](docs/screenshots/backups.png)
 
 ![ForeverForge offering its own update in Settings](docs/screenshots/app-update.png)
 
