@@ -191,7 +191,7 @@ fn talents_forever(client: &reqwest::blocking::Client, class: &str) -> Result<Ve
             "about": format!("The order players planning on Talents Forever take these points in, to level {level}"),
             "level": level,
             "split": tree_points(rest).iter().map(u32::to_string).collect::<Vec<_>>().join(" / "),
-            "page": leveling,
+            "page": link,
             "link": link,
         }));
     }
@@ -236,7 +236,8 @@ fn talents_forever(client: &reqwest::blocking::Client, class: &str) -> Result<Ve
             "about": about.trim().trim_end_matches('·').trim(),
             "level": level,
             "split": points.map(|p| p.split('/').map(|t| t.split_whitespace().last().unwrap_or("0").to_string()).collect::<Vec<_>>().join(" / ")),
-            "page": format!("{page}#for-{kind}"),
+            // The build's own page, where the site shows it in its calculator.
+            "page": format!("{TALENTS_FOREVER}{href}"),
             "link": format!("{TALENTS_FOREVER}{href}"),
             "order": order_for(rest),
         }));

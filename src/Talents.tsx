@@ -55,11 +55,24 @@ type Data = {
   unknown: number;
 };
 /** One point per entry, in the order they're spent from level 10. */
-type Build = { id: string; name: string; class: number; order: number[] };
+type Build = {
+  id: string;
+  name: string;
+  class: number;
+  order: number[];
+  /** The site page the build was imported from, to open again later. */
+  link?: string;
+};
 /** How a decoded build's order came about: as the source recorded it, from
  * a site's leveling order for the spec, or made up here. */
 type How = "recorded" | "guided" | "made";
-type Decoded = { name: string; class: number; order: number[]; how: How };
+type Decoded = {
+  name: string;
+  class: number;
+  order: number[];
+  how: How;
+  link?: string;
+};
 /** A published build found by lookup. */
 type Found = {
   source: string;
@@ -119,6 +132,28 @@ function firstInvalid(order: number[], trees: Tree[]) {
   }
   return -1;
 }
+
+/** Sites a build's page can be opened on, by host. */
+const SITES: Record<string, string> = {
+  "talentsforever.com": "Talents Forever",
+  "forevertalents.net": "ForeverTalent",
+  "icy-veins.com": "Icy Veins",
+};
+/** A site page's https address, if it's on one of `SITES`. */
+function siteLink(raw: string) {
+  try {
+    const text = raw.trim();
+    const url = new URL(text.includes("://") ? text : "https://" + text);
+    const host = url.hostname.replace(/^www\./, "");
+    if (!SITES[host] || !/^https?:$/.test(url.protocol)) return undefined;
+    url.protocol = "https:";
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+const siteName = (link: string) =>
+  SITES[new URL(link).hostname.replace(/^www\./, "")] ?? "site";
 
 /** The talent trees last shown, kept while the app runs so coming back to
  * the page shows them straight away. */
@@ -327,7 +362,14 @@ export function Talents({ enabled }: { enabled: boolean }) {
     if (!build) return;
     const text =
       CODE +
-      btoa(JSON.stringify({ c: build.class, n: build.name, o: build.order }));
+      btoa(
+        JSON.stringify({
+          c: build.class,
+          n: build.name,
+          o: build.order,
+          ...(build.link ? { l: build.link } : {}),
+        }),
+      );
     setCode(text);
     navigator.clipboard?.writeText(text).catch(() => {});
   }
@@ -370,6 +412,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         class: Number(v.c),
         order: (v.o as unknown[]).map(Number),
         how: "recorded",
+        link: siteLink(String(v.l ?? "")),
       };
     }
     const d = decodeLink(raw, data!.trees, data!.classes);
@@ -414,6 +457,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         name: v.name.slice(0, 60),
         class: v.class,
         order: v.order,
+        link: v.link ?? siteLink(raw),
       };
       if (v.how === "made")
         setNote(
@@ -561,6 +605,17 @@ export function Talents({ enabled }: { enabled: boolean }) {
               <Copy />
               Copy game code
             </button>
+            {build.link && (
+              <button
+                title={
+                  "Open the page this build was imported from: " + build.link
+                }
+                onClick={() => open(build.link!)}
+              >
+                <ExternalLink />
+                Open on {siteName(build.link)}
+              </button>
+            )}
             <button
               onClick={() => {
                 if (window.confirm("Delete " + build.name + "?"))
@@ -1001,7 +1056,11 @@ function BuildLookup(props: {
                     <ClipboardPaste />
                     Import
                   </button>
-                  <button className="chip" onClick={() => props.onOpen(b.page)}>
+                  <button
+                    className="chip"
+                    title="Open this build on the site"
+                    onClick={() => props.onOpen(siteLink(b.link) ?? b.page)}
+                  >
                     <ExternalLink />
                     Page
                   </button>
