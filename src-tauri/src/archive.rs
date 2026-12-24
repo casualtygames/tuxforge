@@ -54,6 +54,38 @@ pub fn unpack(bytes: &[u8], dest: &Path, owner: &str) -> Result<()> {
 pub fn history(base: &Path) -> PathBuf {
     base.parent().unwrap().join(".foreverforge")
 }
+/// Total bytes of the files under `p`. Symlinks are counted as links, never
+/// followed, so a link out of the backup can't inflate or escape the count.
+pub fn size(p: &Path) -> u64 {
+    let Ok(meta) = p.symlink_metadata() else {
+        return 0;
+    };
+    if !meta.is_dir() {
+        return meta.len();
+    }
+    p.read_dir()
+        .map(|entries| entries.flatten().map(|e| size(&e.path())).sum())
+        .unwrap_or(0)
+}
+/// The folder of one backup, after checking the ID names a direct child.
+pub fn backup_dir(base: &Path, id: &str) -> Result<PathBuf> {
+    ensure!(
+        !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
+        "Invalid backup"
+    );
+    let dir = history(base).join(id);
+    ensure!(directory(&dir), "Backup missing");
+    Ok(dir)
+}
+/// Permanently removes one backup. Holds the same lock as updates and
+/// restores, so it can't race one that is using this backup.
+pub fn delete_backup(base: &Path, id: &str) -> Result<()> {
+    let _lock = acquire(base)?;
+    let dir = backup_dir(base, id)?;
+    // remove_dir_all removes symlinks themselves without following them.
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
 pub fn backups(base: &Path) -> Result<Vec<Value>> {
     let h = history(base);
     let mut list = vec![];
@@ -64,7 +96,7 @@ pub fn backups(base: &Path) -> Result<Vec<Value>> {
             if id.parse::<u128>().is_ok() && directory(&e.path()) {
                 let addons = scan(&e.path())?;
                 if !addons.is_empty() {
-                    list.push(json!({"id":id,"addons":addons}))
+                    list.push(json!({"id":id,"addons":addons,"size":size(&e.path())}))
                 }
             }
         }

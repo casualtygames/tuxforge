@@ -271,3 +271,26 @@ zip.write_all(toc.as_bytes())?;
     assert_eq!(scan(tmp.path())?.len(), 1);
     Ok(())
 }
+#[test]
+fn delete_backup_stays_inside() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().join("Interface/AddOns");
+    fs::create_dir_all(&base)?;
+    let outside = tmp.path().join("keep");
+    fs::create_dir(&outside)?;
+    fs::write(outside.join("data"), vec![0u8; 5000])?;
+    let backup = history(&base).join("1700000000000");
+    addon(&backup, "Demo", "", "1", "16001");
+    fs::write(backup.join("Demo/file"), vec![0u8; 1000])?;
+    std::os::unix::fs::symlink(&outside, backup.join("Demo/link"))?;
+    // The link counts as a link, not as the 5000 bytes it points at.
+    let total = size(&backup);
+    assert!(total >= 1000 && total < 5000, "size {total}");
+    for bad in ["", "../keep", "12a", "1700000000001"] {
+        assert!(delete_backup(&base, bad).is_err(), "{bad}");
+    }
+    delete_backup(&base, "1700000000000")?;
+    assert!(!backup.exists());
+    assert!(outside.join("data").exists());
+    Ok(())
+}

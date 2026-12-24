@@ -56,6 +56,14 @@ aside button {
 .primary:enabled:hover {
   background: #ffb183;
 }
+.danger {
+  background: #7f1d1d;
+  border-color: #b91c1c;
+  color: #fee2e2;
+}
+.danger:enabled:hover {
+  background: #991b1b;
+}
 h1 {
   font-size: 28px;
   font-weight: 700;

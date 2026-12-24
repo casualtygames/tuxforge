@@ -18,6 +18,7 @@ import {
   HardDrive,
   Lock,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import "./style.css";
 type Addon = {
@@ -32,11 +33,28 @@ type Addon = {
   requires: string;
   bundle?: { folders: string[]; file: number };
 };
+type Backup = { id: string; addons: Addon[]; size: number };
+const bytes = new Intl.NumberFormat("en", {
+  notation: "compact",
+  style: "unit",
+  unit: "byte",
+  unitDisplay: "narrow",
+});
+const describe = (b: Backup) =>
+  b.addons
+    .map(
+      (a) =>
+        a.name +
+        " " +
+        a.version +
+        (a.bundle ? " (" + a.bundle.folders.length + " folders)" : ""),
+    )
+    .join(", ");
 type Game = { version: string; interface: number; detected: boolean };
 type Library = {
   path: string;
   addons: Addon[];
-  history: { id: string; addons: Addon[] }[];
+  history: Backup[];
   game?: Game;
 };
 type FileInfo = {
@@ -68,7 +86,8 @@ function App() {
     [path, edit] = useState(""),
     [key, secret] = useState(""),
     [filter, search] = useState(""),
-    [open, expand] = useState("");
+    [open, expand] = useState(""),
+    [doomed, condemn] = useState<Backup>();
   const results = check?.results ?? {};
   const game = library.game,
     iface = game?.interface ?? 16001;
@@ -83,7 +102,7 @@ function App() {
     work(action);
     if (action !== "install") review(undefined);
     say("");
-    if (action !== "restore" && action !== "update") verified(undefined);
+    if (!["restore", "update", "delete"].includes(action)) verified(undefined);
     try {
       const data = await invoke<any>("execute", { action, args });
       if (action === "catalogue") {
@@ -124,7 +143,7 @@ function App() {
         verified(
           Object.keys(left).length ? { ...check, results: left } : undefined,
         );
-      } else verified(undefined);
+      } else if (action !== "delete") verified(undefined);
       set(data);
       edit(data.path);
       if (!data.path) go(3);
@@ -133,7 +152,8 @@ function App() {
         search("");
         go(0);
         say("Installed " + plan?.folder + ". Restart WoW to load the addon.");
-      } else if (["update", "restore"].includes(action))
+      } else if (action === "delete") say("Backup deleted.");
+      else if (["update", "restore"].includes(action))
         say("Changes applied. Previous folders are available in Backups.");
       else if (action !== "scan") say("Installation saved.");
       return data;
@@ -434,6 +454,15 @@ function App() {
           <>
             <p className="mb-5">
               Restoring a backup saves the current folders for undo.
+              {!!library.history.length &&
+                " " +
+                  library.history.length +
+                  (library.history.length === 1 ? " backup" : " backups") +
+                  " · " +
+                  bytes.format(
+                    library.history.reduce((t, b) => t + b.size, 0),
+                  ) +
+                  " in total."}
             </p>
             {!library.history.length && (
               <div className="panel p-6">
@@ -445,34 +474,81 @@ function App() {
                 className="panel p-5 mb-3 flex justify-between items-center"
                 key={b.id}
               >
-                <div>
+                <div className="min-w-0">
                   {new Date(+b.id).toLocaleString()}
-                  <p>
-                    {b.addons
-                      .map(
-                        (a) =>
-                          a.name +
-                          " " +
-                          a.version +
-                          (a.bundle
-                            ? " (" + a.bundle.folders.length + " folders)"
-                            : ""),
-                      )
-                      .join(", ")}
-                  </p>
+                  <span className="ml-3 text-sm text-zinc-400">
+                    {bytes.format(b.size)}
+                  </span>
+                  <p>{describe(b)}</p>
                 </div>
-                <button
-                  disabled={!!busy}
-                  onClick={() =>
-                    confirm("Close WoW first. Restore these folders?") &&
-                    run("restore", b.id)
-                  }
-                >
-                  <RotateCcw />
-                  Restore
-                </button>
+                <div className="flex gap-2 shrink-0">
+                  <button
+                    disabled={!!busy}
+                    onClick={() =>
+                      confirm("Close WoW first. Restore these folders?") &&
+                      run("restore", b.id)
+                    }
+                  >
+                    <RotateCcw />
+                    Restore
+                  </button>
+                  <button
+                    disabled={!!busy}
+                    aria-label="Delete backup"
+                    onClick={() => condemn(b)}
+                  >
+                    <Trash2 />
+                    Delete
+                  </button>
+                </div>
               </section>
             ))}
+            {doomed && (
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+                onClick={() => condemn(undefined)}
+              >
+                <section
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="delete-title"
+                  className="panel p-6 w-full max-w-md shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.key === "Escape" && condemn(undefined)}
+                >
+                  <h2 id="delete-title" className="flex items-center gap-2">
+                    <Trash2 className="text-red-400" />
+                    Delete this backup?
+                  </h2>
+                  <p className="mt-3">
+                    {new Date(+doomed.id).toLocaleString()} ·{" "}
+                    {bytes.format(doomed.size)}
+                  </p>
+                  <p className="break-words">{describe(doomed)}</p>
+                  <p className="mt-3 text-orange-300">
+                    These folders are removed permanently. You won't be able to
+                    restore this version afterwards.
+                  </p>
+                  <div className="flex justify-end gap-2 mt-5">
+                    <button autoFocus onClick={() => condemn(undefined)}>
+                      Cancel
+                    </button>
+                    <button
+                      className="danger"
+                      disabled={!!busy}
+                      onClick={() => {
+                        const id = doomed.id;
+                        condemn(undefined);
+                        run("delete", id);
+                      }}
+                    >
+                      <Trash2 />
+                      Delete backup
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
           </>
         )}
         {page === 3 && (

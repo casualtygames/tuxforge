@@ -77,15 +77,10 @@ fn run(config: PathBuf, action: &str, args: Value) -> Result<Value> {
         "check" => return api::check(&base, args != "official"),
         "update" => api::update(&base, serde_json::from_value(args)?)?,
         "restore" => {
-            let id = args.as_str().context("Missing backup")?;
-            ensure!(
-                id.bytes().all(|b| b.is_ascii_digit()) && !id.is_empty(),
-                "Invalid backup"
-            );
-            let source = history(&base).join(id);
-            ensure!(directory(&source), "Backup missing");
+            let source = backup_dir(&base, args.as_str().context("Missing backup")?)?;
             commit(&base, &source, false)?;
         }
+        "delete" => delete_backup(&base, args.as_str().context("Missing backup")?)?,
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
