@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.3.1
+
 - Fixed: the Play button and game version at the bottom of the sidebar were pushed off screen on long pages like My addons and Discover. The sidebar now stays in view while the page scrolls.
 
 ## 1.3.0
