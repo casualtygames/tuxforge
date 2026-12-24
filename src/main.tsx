@@ -1,6 +1,7 @@
 import { Discover, type Plan, type Project } from "./Discover";
 import { LinkPanel } from "./Link";
 import { AddonListTools, type Missing } from "./AddonList";
+import { Talents } from "./Talents";
 import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,6 +27,7 @@ import {
   Pin,
   PinOff,
   SkipForward,
+  Sparkles,
 } from "lucide-react";
 import "./style.css";
 type Addon = {
@@ -216,8 +218,10 @@ function summarize(c: Check) {
     );
   return parts.join(" · ") + ".";
 }
-const pages = ["My addons", "Discover", "Backups", "Settings"];
-const icons = [Boxes, Search, History, Settings];
+const pages = ["My addons", "Discover", "Backups", "Settings", "Talents"];
+const icons = [Boxes, Search, History, Settings, Sparkles];
+// Sidebar order; page numbers stay stable.
+const sidebar = [0, 1, 4, 2, 3];
 function App() {
   const [projects, list] = useState<Project[]>([]),
     [plan, review] = useState<Plan>();
@@ -522,8 +526,9 @@ function App() {
           ForeverForge
         </div>
         <small className="px-3 mb-3">Workspace</small>
-        {pages.map((p, i) => {
-          const Icon = icons[i];
+        {sidebar.map((i) => {
+          const p = pages[i],
+            Icon = icons[i];
           return (
             <button
               className={page === i ? "active" : ""}
@@ -1028,6 +1033,7 @@ function App() {
             </p>
           </>
         )}
+        {page === 4 && <Talents enabled={!!library.path} />}
         {page === 1 && (
           <Discover
             projects={projects}

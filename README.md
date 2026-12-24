@@ -30,6 +30,12 @@ Filter chips narrow the list to updates, failed checks, unmapped, missing depend
 
 Each mapped addon has a **Releases** setting: stable only (the default), beta and stable, or alpha, beta and stable. The newest file allowed by that setting is offered, and prerelease versions are marked Beta or Alpha. When a project has no stable Forever release but does have betas or alphas, the check says so and offers to allow them. Discover's Review does the same. The setting is stored per CurseForge project in `Interface/.foreverforge/channels.json`. An update is refused if the setting changed since the check.
 
+## Talents
+
+The Talents page reads Forever's talent trees from the installed client's local data (`World of Warcraft/Data`, read-only): the TalentTab, Talent, SpellName and ChrClasses tables, plus the client's cached hotfixes. Some talent names are stored encrypted until the game releases their keys. Those talents still appear as "Unrevealed talent" with their correct position, ranks and requirements. The planner follows the game's rules (51 points, 5 per tier, prerequisites) and records the order points are spent, one per level from 10. Builds are kept on this computer and can be shared as `FFB1.` build codes.
+
+ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
+
 ## Saved settings (WTF)
 
 The Backups page can back up `_forever_/WTF` (UI layouts, keybindings and SavedVariables) to `Interface/.foreverforge/settings/<milliseconds>.zip`, separately from addon backups. Symlinks and special files are left out. Restore first backs up the current WTF, then extracts into a staging folder and swaps it in atomically. Entries must be relative paths without `..`. Unicode is allowed, for realm and character names. Exit WoW completely before restoring, because WoW writes WTF on /reload and logout. Automatic backup cleanup applies to these too, but always keeps the newest.

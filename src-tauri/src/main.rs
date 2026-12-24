@@ -15,7 +15,9 @@ mod archive;
 mod discover;
 mod game;
 mod local;
+mod casc;
 mod selfupdate;
+mod talents;
 mod wtf;
 use archive::*;
 use local::*;
@@ -143,6 +145,7 @@ fn run(
             let channel = args["channel"].as_str().and_then(api::Channel::parse).context("Unknown channel")?;
             api::set_channel(&base, id, channel)?;
         }
+        "talents" => return talents::load(&base),
         "export" => return addonlist::export(&base),
         "import_preview" => return addonlist::preview(&base, &args, progress),
         "dependencies" => return addonlist::dependencies(&base, &args, progress),
