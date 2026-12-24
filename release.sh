@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Builds, signs and publishes a ForeverForge release on Codeberg.
+#
+#   bash release.sh 0.2.0 [notes.md]
+#
+# Without a notes file, the release notes list the commits since the last
+# release. Needs:
+#   - the signing key at ~/.config/foreverforge-release/signing.pem
+#     (or FOREVERFORGE_SIGNING_KEY); its public half is in selfupdate.rs
+#   - a Codeberg token with write:repository, in CODEBERG_TOKEN or stored with
+#     secret-tool store --label="ForeverForge releases" service codeberg.org purpose foreverforge-release
+set -euo pipefail
+cd "$(dirname "$0")"
+
+die() { echo "release: $*" >&2; exit 1; }
+version=${1:-}
+notes_file=${2:-}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: bash release.sh X.Y.Z [notes.md]"
+repo=casualty/forever-forge
+api=https://codeberg.org/api/v1/repos/$repo
+key=${FOREVERFORGE_SIGNING_KEY:-$HOME/.config/foreverforge-release/signing.pem}
+binary_name=foreverforge-x86_64-linux
+
+# Refuse before changing anything.
+[[ -z $(git status --porcelain) ]] || die "commit or stash your changes first"
+[[ $(git branch --show-current) == main ]] || die "release from main"
+git rev-parse -q --verify "refs/tags/v$version" >/dev/null && die "tag v$version already exists"
+current=$(sed -n 's/^version *= *"\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+[[ $(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -1) == "$version" && $current != "$version" ]] ||
+    die "$version must be newer than $current"
+[[ -r $key ]] || die "signing key not found at $key"
+public=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+grep -q "\"$public\"" src-tauri/src/selfupdate.rs ||
+    die "signing key doesn't match PUBLIC_KEY in selfupdate.rs"
+token=${CODEBERG_TOKEN:-$(secret-tool lookup service codeberg.org purpose foreverforge-release 2>/dev/null || true)}
+[[ -n $token ]] || die "no Codeberg token (set CODEBERG_TOKEN or store one with secret-tool)"
+[[ -z $notes_file || -r $notes_file ]] || die "can't read $notes_file"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# The token goes to curl in a file, so it never shows in the process list.
+(umask 077; printf 'Authorization: token %s\n' "$token" > "$work/auth")
+curl -fsS -H @"$work/auth" "$api" >/dev/null || die "the token can't access $repo"
+
+if [[ -n $notes_file ]]; then
+    cp "$notes_file" "$work/notes"
+else
+    last=$(git describe --tags --abbrev=0 2>/dev/null || true)
+    git log --no-merges --pretty='- %s' ${last:+"$last"..}HEAD > "$work/notes"
+fi
+
+echo "Releasing $current -> $version"
+sed -i "s/^version *= *\"$current\"/version=\"$version\"/" src-tauri/Cargo.toml
+sed -i "s/\"version\": \"$current\"/\"version\": \"$version\"/" src-tauri/tauri.conf.json
+# The lockfile records the package version too; --locked builds need it to match.
+awk -v v="$version" 'prev ~ /^name = "foreverforge"$/ && /^version = / { $0 = "version = \"" v "\"" } { print; prev = $0 }' \
+    src-tauri/Cargo.lock > "$work/Cargo.lock" && cp "$work/Cargo.lock" src-tauri/Cargo.lock
+
+bash build-linux.sh
+cp src-tauri/target/release/foreverforge "$work/$binary_name"
+sha=$(sha256sum "$work/$binary_name" | cut -d' ' -f1)
+# Must match selfupdate::message exactly: no trailing newline.
+printf 'foreverforge %s %s' "$version" "$sha" > "$work/message"
+openssl pkeyutl -sign -inkey "$key" -rawin -in "$work/message" -out "$work/$binary_name.sig"
+openssl pkey -in "$key" -pubout -out "$work/public.pem"
+openssl pkeyutl -verify -pubin -inkey "$work/public.pem" -rawin -in "$work/message" \
+    -sigfile "$work/$binary_name.sig" >/dev/null || die "signature check failed"
+
+git commit -qam "Release v$version"
+git tag -a "v$version" -m "ForeverForge $version"
+git push -q origin main "v$version"
+
+body=$(jq -n --arg tag "v$version" --arg name "ForeverForge $version" --rawfile notes "$work/notes" \
+    '{tag_name: $tag, name: $name, body: $notes}')
+id=$(curl -fsS -H @"$work/auth" -H 'Content-Type: application/json' -d "$body" "$api/releases" | jq -r .id)
+[[ $id =~ ^[0-9]+$ ]] || die "creating the release failed"
+for f in "$binary_name" "$binary_name.sig"; do
+    curl -fsS -H @"$work/auth" -F "attachment=@$work/$f" "$api/releases/$id/assets?name=$f" >/dev/null ||
+        die "uploading $f failed; finish the release at https://codeberg.org/$repo/releases"
+done
+echo "Published https://codeberg.org/$repo/releases/tag/v$version"
+echo "Install it here too with: bash install-user.sh"

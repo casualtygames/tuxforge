@@ -1,5 +1,6 @@
 import { Discover, type Plan, type Project } from "./Discover";
 import { LinkPanel } from "./Link";
+import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, Channel } from "@tauri-apps/api/core";
@@ -166,6 +167,7 @@ function App() {
     [leaving, abandon] = useState<Addon>(),
     [progress, track] = useState<Progress>(),
     [checkedAt, stamp] = useState(saved()?.at);
+  const appUpdate = useAppUpdate();
   const results = check?.results ?? {};
   const game = library.game,
     iface = game?.interface ?? 16001;
@@ -377,6 +379,7 @@ function App() {
         </div>
       </aside>
       <main className="flex-1 min-w-0 px-8 py-9">
+        <AppUpdateBanner u={appUpdate} />
         <header className="flex items-center justify-between mb-7">
           <h1>{pages[page]}</h1>
           {page === 0 && (
@@ -894,6 +897,7 @@ function App() {
                 </>
               )}
             </section>
+            <AppUpdateSettings u={appUpdate} />
           </fieldset>
         )}
         {leaving &&

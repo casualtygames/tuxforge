@@ -14,6 +14,7 @@ mod archive;
 mod discover;
 mod game;
 mod local;
+mod selfupdate;
 use archive::*;
 use local::*;
 fn run(
@@ -30,6 +31,15 @@ fn run(
     }
     if action == "suggest" {
         return discover::suggest(&args);
+    }
+    if action == "selfcheck" {
+        return selfupdate::check();
+    }
+    if action == "selfupdate" {
+        return selfupdate::install();
+    }
+    if action == "version" {
+        return Ok(json!(selfupdate::current()));
     }
     if action == "browse" {
         // Opens CurseForge's own site search in the user's browser.
@@ -123,6 +133,10 @@ async fn execute(
     // Long operations report {done, total, name} here; others ignore it.
     progress: tauri::ipc::Channel<Value>,
 ) -> Result<Value, String> {
+    if action == "restart" {
+        // Starts the binary now on disk, such as one selfupdate installed.
+        app.restart();
+    }
     let config = app
         .path()
         .app_config_dir()

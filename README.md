@@ -34,3 +34,12 @@ Use Bun 1.2.18 and stable Rust with GTK 3, WebKitGTK 4.1, librsvg, OpenSSL devel
 Run `cargo test --manifest-path src-tauri/Cargo.toml` after the frontend build. The optional ignored metadata test accepts FORGE_TOC_FIXTURE pointing to a copy of the four original addon directories containing only TOCs. Write tests use temporary synthetic data.
 
 The ignored real_bundles test expects copies of Details! and Bagnon release ZIPs under src-tauri/target/details.zip and src-tauri/target/bagnon.zip. For a live keyless integration test, run `FORGE_TOC_FIXTURE=/path/to/copied/AddOns cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored`. This expects the original versions in the fixture and four newer releases online. The test sends project IDs to CFWidget and downloads releases from CurseForge. It applies and restores updates only inside a new temporary directory.
+
+## App updates and releases
+
+ForeverForge checks [its Codeberg releases](https://codeberg.org/casualty/forever-forge/releases) when it opens, at most every 6 hours. Settings has a manual check. When a newer release exists, a banner offers Update. Update downloads the binary and its signature from codeberg.org only. It refuses unless the SHA-256 and version match an Ed25519 signature made with the release key, whose public half is built into the app (`src-tauri/src/selfupdate.rs`). It then replaces the running binary and offers a restart.
+
+To publish a release, run `bash release.sh 0.2.0`, optionally followed by a notes file. Without one, the notes list the commits since the last release. The script refuses to run with uncommitted changes, off `main`, or with a version that isn't newer. Then it bumps the version, builds and tests, signs, commits, tags, pushes and uploads. It needs:
+
+- The signing key at `~/.config/foreverforge-release/signing.pem`. Keep a backup somewhere safe. Without it, installed copies will refuse every future release until the public key in the app is changed and installed by hand.
+- A Codeberg access token with `write:repository`, either in `CODEBERG_TOKEN` or stored with `secret-tool store --label="ForeverForge releases" service codeberg.org purpose foreverforge-release`.
