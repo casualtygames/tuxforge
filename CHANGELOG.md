@@ -1,0 +1,25 @@
+# Changelog
+
+Notes under **Unreleased** become the next release's notes on Codeberg and in
+the app's "What's new" when `release.sh` runs. Write them for players, not
+developers.
+
+## Unreleased
+
+- After an update check, a summary shows how many updates are available and how many addons couldn't be checked, with the reasons one click away.
+
+## 1.0.1
+
+- New setting: check for ForeverForge updates when the app opens (on by default).
+- Checking for app updates from Settings now shows the result right under the button.
+
+## 1.0.0
+
+First release as an AppImage.
+
+- Find and install Forever addons from Discover, including a live CurseForge lookup for addons the catalogue misses.
+- Check for and apply updates, with automatic backups you can restore, delete or clean up after a set number of days.
+- Uninstall addons (they go to Backups, so you can reinstall them).
+- Link addons the app couldn't identify to their CurseForge project.
+- Reads your installed WoW Forever version, and offers out-of-date releases after a patch until addons catch up.
+- ForeverForge updates itself from signed releases.

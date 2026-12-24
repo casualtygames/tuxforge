@@ -3,8 +3,10 @@
 #
 #   bash release.sh 0.2.0 [notes.md]
 #
-# Without a notes file, the release notes list the commits since the last
-# release. Needs:
+# Release notes come from the notes file if given, else from the
+# "## Unreleased" section of CHANGELOG.md (which then gets this version's
+# heading, with a fresh empty Unreleased above it), else from the commits
+# since the last release. Needs:
 #   - the signing key at ~/.config/foreverforge-release/signing.pem
 #     (or FOREVERFORGE_SIGNING_KEY); its public half is in selfupdate.rs
 #   - a Codeberg token with write:repository, in CODEBERG_TOKEN or stored with
@@ -42,9 +44,17 @@ trap 'rm -rf "$work"' EXIT
 (umask 077; printf 'Authorization: token %s\n' "$token" > "$work/auth")
 curl -fsS -H @"$work/auth" "$api" >/dev/null || die "the token can't access $repo"
 
+# The "## Unreleased" section of the changelog, without blank edge lines.
+awk '/^## /{on = ($0 == "## Unreleased"); next} on' CHANGELOG.md 2>/dev/null |
+    sed -e '/./,$!d' | tac | sed -e '/./,$!d' | tac > "$work/unreleased" || true
+changelog=false
 if [[ -n $notes_file ]]; then
     cp "$notes_file" "$work/notes"
+elif [[ -s $work/unreleased ]]; then
+    cp "$work/unreleased" "$work/notes"
+    changelog=true
 else
+    echo "release: CHANGELOG.md has no Unreleased notes; using the commit list" >&2
     last=$(git describe --tags --abbrev=0 2>/dev/null || true)
     git log --no-merges --pretty='- %s' ${last:+"$last"..}HEAD > "$work/notes"
 fi
@@ -55,6 +65,10 @@ sed -i "s/\"version\": \"$current\"/\"version\": \"$version\"/" src-tauri/tauri.
 # The lockfile records the package version too; --locked builds need it to match.
 awk -v v="$version" 'prev ~ /^name = "foreverforge"$/ && /^version = / { $0 = "version = \"" v "\"" } { print; prev = $0 }' \
     src-tauri/Cargo.lock > "$work/Cargo.lock" && cp "$work/Cargo.lock" src-tauri/Cargo.lock
+
+if $changelog; then
+    sed -i "0,/^## Unreleased$/s//## Unreleased\n\n## $version/" CHANGELOG.md
+fi
 
 bash build-linux.sh
 built=src-tauri/target/release/bundle/appimage/ForeverForge_${version}_amd64.AppImage
