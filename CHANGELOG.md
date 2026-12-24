@@ -6,6 +6,7 @@ developers.
 
 ## Unreleased
 
+- ForeverForge remembers its window size and whether it was maximized, and its position where the desktop allows it.
 - New Talents page: plan builds for every class on Forever's own talent trees, read straight from your installed game so they always match your version, with the game's icons, tree artwork and prerequisite arrows. Set your level to see what to take next, save several builds per class, and share them with build codes.
 - Beta and alpha releases per addon: choose which releases each addon updates to. Addons that only publish betas (like RushForever) now say so, with a button to allow them, instead of an error.
 - Missing dependencies: addons whose required addons aren't installed are flagged, and ForeverForge can find, review and install what's missing.

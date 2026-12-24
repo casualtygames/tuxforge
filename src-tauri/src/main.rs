@@ -19,6 +19,7 @@ mod blp;
 mod casc;
 mod selfupdate;
 mod talents;
+mod window;
 mod wtf;
 use archive::*;
 use local::*;
@@ -213,6 +214,24 @@ fn folders(base: &Path) -> Result<Vec<String>> {
 }
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            if let Some(w) = app.get_webview_window("main") {
+                window::restore(&w);
+            }
+            Ok(())
+        })
+        .on_window_event(|w, event| {
+            if w.label() == "main"
+                && matches!(
+                    event,
+                    tauri::WindowEvent::CloseRequested { .. }
+                        | tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::Moved(_)
+                )
+            {
+                window::save(w);
+            }
+        })
         .invoke_handler(tauri::generate_handler![execute])
         .run(tauri::generate_context!())
         .expect("ForeverForge failed to start")
