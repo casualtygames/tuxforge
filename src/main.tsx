@@ -139,6 +139,22 @@ function ago(at: number) {
   const h = Math.floor(min / 60);
   return h < 24 ? h + " h ago" : Math.floor(h / 24) + " d ago";
 }
+/** One line for the result of an update check. */
+function summarize(c: Check) {
+  const all = Object.values(c.results);
+  const updates = all.filter((f) => f.newer).length,
+    failed = all.filter((f) => f.error).length;
+  const parts = [
+    updates
+      ? updates + (updates === 1 ? " update available" : " updates available")
+      : "Everything checked is up to date",
+  ];
+  if (failed)
+    parts.push(
+      failed + (failed === 1 ? " addon" : " addons") + " couldn't be checked",
+    );
+  return parts.join(" · ") + ".";
+}
 const pages = ["My addons", "Discover", "Backups", "Settings"];
 const icons = [Boxes, Search, History, Settings];
 function App() {
@@ -166,7 +182,8 @@ function App() {
     [doomed, condemn] = useState<Backup>(),
     [leaving, abandon] = useState<Addon>(),
     [progress, track] = useState<Progress>(),
-    [checkedAt, stamp] = useState(saved()?.at);
+    [checkedAt, stamp] = useState(saved()?.at),
+    [showFailed, toggleFailed] = useState(false);
   const appUpdate = useAppUpdate();
   const results = check?.results ?? {};
   const game = library.game,
@@ -213,6 +230,7 @@ function App() {
       }
       if (action === "check") {
         verified(data);
+        say(summarize(data));
         const at = Date.now();
         localStorage.setItem("lastcheck", JSON.stringify({ at, check: data }));
         stamp(at);
@@ -317,8 +335,10 @@ function App() {
       if (autoCheck && data.addons.length) {
         const last = saved();
         // Update re-verifies each release, so slightly old results are safe.
-        if (last && Date.now() - last.at < FRESH) verified(last.check);
-        else run("check", official ? "official" : "public");
+        if (last && Date.now() - last.at < FRESH) {
+          verified(last.check);
+          say("Checked " + ago(last.at) + ": " + summarize(last.check));
+        } else run("check", official ? "official" : "public");
       }
     })();
   }, []);
@@ -480,6 +500,32 @@ function App() {
                 </div>
               ))}
             </div>
+            {(() => {
+              const failed = Object.entries(results).filter(([, f]) => f.error);
+              if (!failed.length) return null;
+              return (
+                <section className="panel p-4 mb-4">
+                  <button
+                    className="name text-orange-300"
+                    aria-expanded={showFailed}
+                    onClick={() => toggleFailed(!showFailed)}
+                  >
+                    <ChevronDown />
+                    {failed.length} {failed.length === 1 ? "addon" : "addons"}{" "}
+                    couldn't be checked
+                  </button>
+                  {showFailed &&
+                    failed.map(([n, f]) => (
+                      <p key={n} className="break-words">
+                        <span className="text-zinc-200">
+                          {n.replace("_", " ")}
+                        </span>{" "}
+                        · {f.error}
+                      </p>
+                    ))}
+                </section>
+              );
+            })()}
             <div className="flex justify-between items-center mb-4">
               <label className="flex items-center gap-2">
                 <Search />
