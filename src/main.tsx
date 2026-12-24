@@ -33,7 +33,55 @@ type Addon = {
   requires: string;
   bundle?: { folders: string[]; file: number };
 };
-type Backup = { id: string; addons: Addon[]; size: number };
+type Backup = { id: string; addons: Addon[]; size: number; removed: boolean };
+const foldersOf = (a: Addon) => a.bundle?.folders ?? [a.name];
+function Confirm({
+  title,
+  action,
+  busy,
+  onCancel,
+  onConfirm,
+  children,
+}: {
+  title: string;
+  action: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+      onClick={onCancel}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        className="panel p-6 w-full max-w-md shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === "Escape" && onCancel()}
+      >
+        <h2 id="confirm-title" className="flex items-center gap-2">
+          <Trash2 className="text-red-400" />
+          {title}
+        </h2>
+        {children}
+        <div className="flex justify-end gap-2 mt-5">
+          {/* Cancel takes focus, so Enter never confirms by accident. */}
+          <button autoFocus onClick={onCancel}>
+            Cancel
+          </button>
+          <button className="danger" disabled={busy} onClick={onConfirm}>
+            <Trash2 />
+            {action}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
 const bytes = new Intl.NumberFormat("en", {
   notation: "compact",
   style: "unit",
@@ -93,6 +141,7 @@ function App() {
     [filter, search] = useState(""),
     [open, expand] = useState(""),
     [doomed, condemn] = useState<Backup>(),
+    [leaving, abandon] = useState<Addon>(),
     [progress, track] = useState<Progress>();
   const results = check?.results ?? {};
   const game = library.game,
@@ -108,7 +157,7 @@ function App() {
     work(action);
     if (action !== "install") review(undefined);
     say("");
-    if (!["restore", "update", "delete", "prune"].includes(action))
+    if (!["restore", "update", "delete", "prune", "uninstall"].includes(action))
       verified(undefined);
     try {
       // Long operations stream {done, total, name} back over a channel.
@@ -136,16 +185,20 @@ function App() {
         say(args ? "Key saved in Secret Service." : "Key removed.");
         return;
       }
-      if (action === "update" && check) {
-        // Keep the other pending updates. Drop only results that touch the
-        // folders just replaced; the backend re-verifies the rest on apply.
-        const selection = args as Record<string, FileInfo>;
-        const replaced = new Set(
-          Object.entries(selection).flatMap(([n, f]) => [
-            n,
-            ...(f.folders ?? []),
-          ]),
-        );
+      // Folders just replaced or removed; other pending updates stay.
+      const gone = library.addons.find((a) => a.name === args);
+      const replaced =
+        action === "update"
+          ? new Set(
+              Object.entries(args as Record<string, FileInfo>).flatMap(
+                ([n, f]) => [n, ...(f.folders ?? [])],
+              ),
+            )
+          : action === "uninstall" && gone
+            ? new Set(foldersOf(gone))
+            : undefined;
+      if (replaced && check) {
+        // The backend re-verifies the remaining results on apply.
         const left = Object.fromEntries(
           Object.entries(check.results).filter(
             ([n, f]) =>
@@ -177,7 +230,14 @@ function App() {
               args +
               " days.",
           );
-      } else if (["update", "restore"].includes(action))
+      } else if (action === "uninstall")
+        say("Uninstalled " + args + ". You can reinstall it from Backups.");
+      else if (
+        action === "restore" &&
+        library.history.find((b) => b.id === args)?.removed
+      )
+        say("Reinstalled. Restart WoW to load it.");
+      else if (["update", "restore"].includes(action))
         say("Changes applied. Previous folders are available in Backups.");
       else if (action !== "scan") say("Installation saved.");
       return data;
@@ -479,6 +539,14 @@ function App() {
                           {f?.error && (
                             <p className="text-orange-300">{f.error}</p>
                           )}
+                          <button
+                            className="mt-3"
+                            disabled={!!busy}
+                            onClick={() => abandon(a)}
+                          >
+                            <Trash2 />
+                            Uninstall
+                          </button>
                         </div>
                       )}
                     </article>
@@ -548,12 +616,15 @@ function App() {
                   <button
                     disabled={!!busy}
                     onClick={() =>
-                      confirm("Close WoW first. Restore these folders?") &&
-                      run("restore", b.id)
+                      confirm(
+                        b.removed
+                          ? "Close WoW first. Reinstall these folders?"
+                          : "Close WoW first. Restore these folders?",
+                      ) && run("restore", b.id)
                     }
                   >
                     <RotateCcw />
-                    Restore
+                    {b.removed ? "Reinstall" : "Restore"}
                   </button>
                   <button
                     disabled={!!busy}
@@ -567,50 +638,26 @@ function App() {
               </section>
             ))}
             {doomed && (
-              <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
-                onClick={() => condemn(undefined)}
+              <Confirm
+                title="Delete this backup?"
+                action="Delete backup"
+                busy={!!busy}
+                onCancel={() => condemn(undefined)}
+                onConfirm={() => {
+                  condemn(undefined);
+                  run("delete", doomed.id);
+                }}
               >
-                <section
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="delete-title"
-                  className="panel p-6 w-full max-w-md shadow-2xl"
-                  onClick={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => e.key === "Escape" && condemn(undefined)}
-                >
-                  <h2 id="delete-title" className="flex items-center gap-2">
-                    <Trash2 className="text-red-400" />
-                    Delete this backup?
-                  </h2>
-                  <p className="mt-3">
-                    {new Date(+doomed.id).toLocaleString()} ·{" "}
-                    {bytes.format(doomed.size)}
-                  </p>
-                  <p className="break-words">{describe(doomed)}</p>
-                  <p className="mt-3 text-orange-300">
-                    These folders are removed permanently. You won't be able to
-                    restore this version afterwards.
-                  </p>
-                  <div className="flex justify-end gap-2 mt-5">
-                    <button autoFocus onClick={() => condemn(undefined)}>
-                      Cancel
-                    </button>
-                    <button
-                      className="danger"
-                      disabled={!!busy}
-                      onClick={() => {
-                        const id = doomed.id;
-                        condemn(undefined);
-                        run("delete", id);
-                      }}
-                    >
-                      <Trash2 />
-                      Delete backup
-                    </button>
-                  </div>
-                </section>
-              </div>
+                <p className="mt-3">
+                  {new Date(+doomed.id).toLocaleString()} ·{" "}
+                  {bytes.format(doomed.size)}
+                </p>
+                <p className="break-words">{describe(doomed)}</p>
+                <p className="mt-3 text-orange-300">
+                  These folders are removed permanently. You won't be able to
+                  restore this version afterwards.
+                </p>
+              </Confirm>
             )}
           </>
         )}
@@ -745,6 +792,53 @@ function App() {
             </section>
           </fieldset>
         )}
+        {leaving &&
+          (() => {
+            const folders = foldersOf(leaving);
+            // Installed addons that declare a dependency on a removed folder.
+            const broken = library.addons.filter(
+              (o) =>
+                !folders.includes(o.name) &&
+                o.requires.split(",").some((d) => folders.includes(d.trim())),
+            );
+            return (
+              <Confirm
+                title={"Uninstall " + leaving.name + "?"}
+                action="Uninstall"
+                busy={!!busy}
+                onCancel={() => abandon(undefined)}
+                onConfirm={() => {
+                  abandon(undefined);
+                  run("uninstall", leaving.name);
+                }}
+              >
+                <p className="mt-3">
+                  {leaving.version || "Unknown version"} · Removes{" "}
+                  {folders.length === 1
+                    ? "1 folder"
+                    : folders.length + " folders"}
+                  : {folders.join(", ")}
+                </p>
+                {!!broken.length && (
+                  <p className="mt-3 text-orange-300">
+                    {broken.map((o) => o.name).join(", ")}{" "}
+                    {broken.length === 1 ? "requires" : "require"} it and will
+                    stop working.
+                  </p>
+                )}
+                <p className="mt-3">
+                  Close WoW first. The folders move to Backups, where you can
+                  reinstall them
+                  {pruneDays
+                    ? " until they're deleted automatically after " +
+                      pruneDays +
+                      " days."
+                    : "."}{" "}
+                  Saved settings in WTF are kept.
+                </p>
+              </Confirm>
+            );
+          })()}
       </main>
     </div>
   );

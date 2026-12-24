@@ -110,6 +110,113 @@ pub fn prune_backups(base: &Path, days: u64, now_ms: u128) -> Result<usize> {
     }
     Ok(removed)
 }
+/// Moves stage/name to base/name, failing rather than replacing anything.
+pub fn move_new(base: &Path, stage: &Path, name: &str) -> Result<()> {
+    let from = CString::new(stage.join(name).as_os_str().as_bytes())?;
+    let to = CString::new(base.join(name).as_os_str().as_bytes())?;
+    // Atomic even if a different process creates the target during review.
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+/// Folders an installed addon occupies: every member of a managed bundle,
+/// otherwise just its own folder.
+pub fn addon_folders(base: &Path, name: &str) -> Result<Vec<String>> {
+    let a = inspect(base, name)?;
+    let Some(b) = &a.bundle else {
+        return Ok(vec![name.to_string()]);
+    };
+    ensure!(b.owner == a.name, "Uninstall {} instead", b.owner);
+    for member in &b.folders {
+        ensure!(
+            inspect(base, member)?.bundle.as_ref() == Some(b),
+            "Incomplete bundle at {member}"
+        );
+    }
+    Ok(b.folders.clone())
+}
+fn new_backup(base: &Path) -> Result<PathBuf> {
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis()
+        .to_string();
+    let backup = history(base).join(id);
+    fs::create_dir(&backup).context("Backup exists")?;
+    Ok(backup)
+}
+/// Moves every `names` folder from `from` to `to`, or none: on failure the
+/// folders already moved are put back.
+fn move_all(from: &Path, to: &Path, names: &[String]) -> Result<()> {
+    for (i, n) in names.iter().enumerate() {
+        if let Err(error) = move_new(to, from, n) {
+            for prior in names[..i].iter().rev() {
+                move_new(from, to, prior).context("Recovery incomplete. Inspect backup directory")?
+            }
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+/// Moves an addon (a whole bundle for managed bundles) into a new backup,
+/// from which it can be reinstalled.
+pub fn uninstall(base: &Path, name: &str) -> Result<()> {
+    let _lock = acquire(base)?;
+    let names = addon_folders(base, name)?;
+    let backup = new_backup(base)?;
+    if let Err(error) = move_all(base, &backup, &names) {
+        fs::remove_dir(&backup).ok();
+        return Err(error);
+    }
+    Ok(())
+}
+/// Folder names inside a backup.
+fn backup_contents(dir: &Path) -> Result<Vec<String>> {
+    let mut names = vec![];
+    for e in dir.read_dir()? {
+        let n = e?.file_name().to_string_lossy().to_string();
+        ensure!(safe(&n) && directory(&dir.join(&n)), "Unexpected entry {n} in backup");
+        names.push(n);
+    }
+    names.sort();
+    Ok(names)
+}
+/// True when none of a backup's folders exist in AddOns, as after uninstall.
+/// Folder names are compared without case, as WoW does under Proton.
+pub fn removed(base: &Path, dir: &Path) -> Result<bool> {
+    let live: Vec<String> = base
+        .read_dir()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_lowercase())
+        .collect();
+    let names = backup_contents(dir)?;
+    Ok(!names.is_empty() && !names.iter().any(|n| live.contains(&n.to_lowercase())))
+}
+/// Moves an uninstalled backup's folders back into AddOns and removes the
+/// emptied backup. Refuses if any folder has come back since.
+pub fn reinstall(base: &Path, dir: &Path) -> Result<()> {
+    let _lock = acquire(base)?;
+    ensure!(
+        removed(base, dir)?,
+        "Some of these folders are installed again. Use Restore or uninstall them first."
+    );
+    let names = backup_contents(dir)?;
+    for n in &names {
+        inspect(dir, n)?;
+    }
+    move_all(dir, base, &names)?;
+    fs::remove_dir(dir).ok();
+    Ok(())
+}
 pub fn backups(base: &Path) -> Result<Vec<Value>> {
     let h = history(base);
     let mut list = vec![];
@@ -120,7 +227,12 @@ pub fn backups(base: &Path) -> Result<Vec<Value>> {
             if id.parse::<u128>().is_ok() && directory(&e.path()) {
                 let addons = scan(&e.path())?;
                 if !addons.is_empty() {
-                    list.push(json!({"id":id,"addons":addons,"size":size(&e.path())}))
+                    list.push(json!({
+                        "id": id,
+                        "addons": addons,
+                        "size": size(&e.path()),
+                        "removed": removed(base, &e.path()).unwrap_or(false),
+                    }))
                 }
             }
         }

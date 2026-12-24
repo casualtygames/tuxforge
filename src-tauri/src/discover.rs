@@ -109,26 +109,6 @@ fn check_target(base: &Path, name: &str, id: u64) -> Result<()> {
     );
     Ok(())
 }
-fn move_new(base: &Path, stage: &Path, name: &str) -> Result<()> {
-    use std::{ffi::CString, os::unix::ffi::OsStrExt};
-
-    let from = CString::new(stage.join(name).as_os_str().as_bytes())?;
-    let to = CString::new(base.join(name).as_os_str().as_bytes())?;
-    // Atomic even if a different process creates the target during review.
-    if unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            from.as_ptr(),
-            libc::AT_FDCWD,
-            to.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
-    } != 0
-    {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    Ok(())
-}
 fn publish(base: &Path, stage: &Path, names: &[String], id: u64) -> Result<()> {
     let _lock = acquire(base)?;
     for n in names {

@@ -84,8 +84,13 @@ fn run(
         "update" => api::update(&base, serde_json::from_value(args)?)?,
         "restore" => {
             let source = backup_dir(&base, args.as_str().context("Missing backup")?)?;
-            commit(&base, &source, false)?;
+            if removed(&base, &source)? {
+                reinstall(&base, &source)?
+            } else {
+                commit(&base, &source, false)?
+            }
         }
+        "uninstall" => uninstall(&base, args.as_str().context("Missing addon")?)?,
         "delete" => delete_backup(&base, args.as_str().context("Missing backup")?)?,
         "prune" => {
             let days = args.as_u64().context("Missing backup age")?;

@@ -316,3 +316,54 @@ fn prune_only_old_backups() -> Result<()> {
     assert!(prune_backups(&base, 0, now).is_err());
     Ok(())
 }
+#[test]
+fn uninstall_and_reinstall_bundle() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().join("Interface/AddOns");
+    fs::create_dir_all(&base)?;
+    let bundle = Bundle {
+        owner: "Bag".into(),
+        folders: vec!["Bag".into(), "BagLib".into()],
+        id: 7,
+        file: 70,
+    };
+    for n in ["Bag", "BagLib"] {
+        addon(&base, n, "", "1", "16001");
+        fs::write(
+            base.join(n).join(".foreverforge.json"),
+            serde_json::to_vec(&bundle)?,
+        )?;
+    }
+    addon(&base, "Other", "", "1", "16001");
+    // Members go with their owner, never alone.
+    assert!(uninstall(&base, "BagLib").is_err());
+    uninstall(&base, "Bag")?;
+    assert!(!base.join("Bag").exists() && !base.join("BagLib").exists());
+    assert!(base.join("Other").exists());
+    let list = backups(&base)?;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["removed"], true);
+    let dir = backup_dir(&base, list[0]["id"].as_str().unwrap())?;
+    // A folder that came back (even in another case) blocks reinstall.
+    fs::create_dir(base.join("baglib"))?;
+    assert!(reinstall(&base, &dir).is_err());
+    assert!(dir.join("Bag").exists() && !base.join("Bag").exists());
+    fs::remove_dir(base.join("baglib"))?;
+    reinstall(&base, &dir)?;
+    assert_eq!(inspect(&base, "BagLib")?.bundle, Some(bundle));
+    assert!(!dir.exists());
+    assert!(backups(&base)?.is_empty());
+    Ok(())
+}
+#[test]
+fn update_backups_still_restore() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().join("Interface/AddOns");
+    let stage = tmp.path().join("stage");
+    addon(&base, "Demo", "", "1", "16001");
+    addon(&stage, "Demo", "", "2", "16001");
+    commit(&base, &stage, true)?;
+    let list = backups(&base)?;
+    assert_eq!(list[0]["removed"], false);
+    Ok(())
+}
