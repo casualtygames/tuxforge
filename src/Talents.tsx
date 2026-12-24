@@ -46,6 +46,8 @@ type Tree = {
 };
 type Data = {
   build: string;
+  /** Changes with the game's build and hotfixes. */
+  stamp?: string;
   classes: { id: number; name: string; color: string }[];
   trees: Tree[];
   icons: Record<string, string>;
@@ -118,11 +120,14 @@ function firstInvalid(order: number[], trees: Tree[]) {
   return -1;
 }
 
+/** The talent trees last shown, kept while the app runs so coming back to
+ * the page shows them straight away. */
+let shownTrees: Data | undefined;
+
 /** Plan talent builds per class from the game's own talent data. */
 export function Talents({ enabled }: { enabled: boolean }) {
-  const [data, setData] = useState<Data>(),
+  const [data, setData] = useState<Data | undefined>(shownTrees),
     [error, setError] = useState(""),
-    [loading, setLoading] = useState(false),
     [builds, keep] = useState<Build[]>(loadBuilds),
     [cls, chooseClass] = useState(
       Number(localStorage.getItem("talentclass")) || 1,
@@ -147,17 +152,50 @@ export function Talents({ enabled }: { enabled: boolean }) {
       }
     }),
     [hover, setHover] = useState(0);
+  // Show the trees last read straight away (kept in memory, or saved on
+  // disk from an earlier run), then check in the background whether the
+  // game changed since and take the new trees if it did.
   useEffect(() => {
-    if (!enabled || data) return;
-    setLoading(true);
-    invoke<Data>("execute", {
-      action: "talents",
-      args: null,
-      progress: new Channel(),
-    })
-      .then(setData)
-      .catch((e) => setError(String(e)))
-      .finally(() => setLoading(false));
+    if (!enabled) return;
+    let live = true;
+    const show = (d: Data) => {
+      shownTrees = d;
+      setData(d);
+    };
+    const call = <T,>(action: string) =>
+      invoke<T>("execute", { action, args: null, progress: new Channel() });
+    const saved = shownTrees
+      ? Promise.resolve(shownTrees)
+      : call<Data | null>("talents_cached")
+          .then((d) => {
+            if (live && d && !shownTrees) show(d);
+            return d ?? undefined;
+          })
+          .catch(() => undefined);
+    saved.then((had) => {
+      if (!live) return;
+      call<Data>("talents")
+        .then((d) => {
+          if (!live) return;
+          setError("");
+          if (had && had.stamp === d.stamp) return;
+          show(d);
+          if (had)
+            setNote(
+              d.build === had.build
+                ? "Talent trees updated from your game's latest hotfixes."
+                : "Talent trees updated for game build " + d.build + ".",
+            );
+        })
+        .catch((e) => {
+          if (!live) return;
+          // Keep showing the saved trees if the game can't be read now.
+          if (!had) setError(String(e));
+        });
+    });
+    return () => {
+      live = false;
+    };
   }, [enabled]);
   // Builds saved before Forever's own trees were read use classic talent
   // IDs; convert them to the matching Forever talents.
@@ -224,7 +262,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
   if (!enabled)
     return <p>Choose your AddOns folder in Settings to read talent trees.</p>;
   if (error) return <p className="text-orange-300">{error}</p>;
-  if (loading || !data) return <p>Reading talent trees from your game…</p>;
+  if (!data) return <p>Reading talent trees from your game…</p>;
 
   const trees = data.trees
     .filter((t) => t.class === cls)

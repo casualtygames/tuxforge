@@ -157,6 +157,7 @@ fn run(
             api::set_channel(&base, id, channel)?;
         }
         "talents" => return talents::load(&base),
+        "talents_cached" => return Ok(talents::cached()),
         "ingame_write" => return ingame::write(&base, &args),
         "ingame_remove" => return ingame::remove(&base),
         "ingame_status" => return Ok(json!(ingame::installed(&base))),

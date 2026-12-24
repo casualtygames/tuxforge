@@ -6,6 +6,7 @@ developers.
 
 ## Unreleased
 
+- The Talents page opens straight away: talent trees are saved after the first read and shown at once, while the game is checked in the background for a new build or hotfixes.
 - Follow your build in game: a toggle on the Talents page adds a small ForeverForge addon. While you have a talent point to spend, its panel shows your next talents for the build chosen for your character's class, when each is due, how many points you have to spend, and points spent outside the plan. /ff or the minimap button turns the panel on or off (/ff help lists the rest), and it has a minimap button. With the game's talent window open, the next talent to take glows cyan with an arrow above it, while you have a point to spend.
 - Find builds now lists Talents Forever's most popular community builds for each class (about 40 per class, sorted into leveling, PvE and PvP), each importable in one click. Each spec's leveling order is listed too, in the order players take the points, and the other builds are leveled in their spec's order where it fits instead of one tree after another.
 - Fixed: buttons that open a website or folder did nothing in the AppImage. The browser launcher inherited the AppImage's bundled libraries; programs on your system now start with a clean environment.

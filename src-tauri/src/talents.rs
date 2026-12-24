@@ -118,7 +118,28 @@ fn table(files: &HashMap<u32, Vec<u8>>, id: u32, layout: Option<u32>) -> Result<
     Ok(t)
 }
 
-/// `_forever_/Interface/AddOns` -> the game's talent trees as JSON.
+/// Where the talent trees last read are kept between runs.
+fn cache_file() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
+    Some(dir.join("foreverforge").join("talents.json"))
+}
+
+/// The talent trees last read, saved on disk, without checking the game:
+/// shown straight away while `load` checks whether the game changed. Null
+/// if there are none yet.
+pub fn cached() -> Value {
+    cache_file()
+        .and_then(|f| fs::read(f).ok())
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .map_or(Value::Null, |mut v| v["data"].take())
+}
+
+/// `_forever_/Interface/AddOns` -> the game's talent trees as JSON. Read
+/// again only when the game's build or hotfixes changed since the last read
+/// (kept in memory and on disk); `stamp` in the result changes with them.
 pub fn load(base: &Path) -> Result<Value> {
     let flavor = base.parent().and_then(Path::parent).context("Unexpected AddOns location")?;
     let root = flavor.parent().context("Unexpected game location")?;
@@ -134,15 +155,32 @@ pub fn load(base: &Path) -> Result<Value> {
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
-    let mut storage = Storage::open(root, &product)?;
-    // Memoized per game build and hotfix cache, since reading takes a moment.
+    // What the trees depend on: the installed builds and the hotfix cache.
+    // Checked without opening the game's storage, which takes a moment.
+    let build_info = fs::read_to_string(root.join(".build.info")).context("No .build.info")?;
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        // Bump FORMAT when the JSON below changes, so saved trees are read again.
+        const FORMAT: u32 = 1;
+        (root, &product, &build_info, stamp, env!("CARGO_PKG_VERSION"), FORMAT).hash(&mut h);
+        format!("{:016x}", h.finish())
+    };
     static CACHE: std::sync::Mutex<Option<(String, Value)>> = std::sync::Mutex::new(None);
-    let key = format!("{}/{}/{stamp}", root.display(), storage.version);
     if let Some((k, v)) = CACHE.lock().unwrap().as_ref() {
         if *k == key {
             return Ok(v.clone());
         }
     }
+    let file = cache_file();
+    if let Some(saved) = file.as_ref().and_then(|f| fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+        if saved["key"] == key.as_str() && saved["data"].is_object() {
+            let v = saved["data"].clone();
+            *CACHE.lock().unwrap() = Some((key, v.clone()));
+            return Ok(v);
+        }
+    }
+    let mut storage = Storage::open(root, &product)?;
     let hotfixes = casc::hotfixes(&hotfix_file);
     // Encryption keys the client has: shipped ones plus hotfixed ones.
     let files = storage.files(&[TACT_KEY, TACT_KEY_LOOKUP])?;
@@ -374,7 +412,16 @@ pub fn load(base: &Path) -> Result<Value> {
             }
         }
     }
-    let result = json!({"build": storage.version, "classes": class_list, "trees": trees, "icons": icons, "unknown": UNKNOWN_ICON, "backgrounds": backgrounds});
+    let result = json!({"build": storage.version, "stamp": key, "classes": class_list, "trees": trees, "icons": icons, "unknown": UNKNOWN_ICON, "backgrounds": backgrounds});
+    // Saved for the next run; written whole, so a reader never sees half.
+    if let Some(file) = &file {
+        let saved = json!({"key": key, "data": result});
+        let tmp = file.with_extension("json.tmp");
+        let wrote = file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|_| fs::write(&tmp, saved.to_string())).and_then(|_| fs::rename(&tmp, file));
+        if wrote.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
     *CACHE.lock().unwrap() = Some((key, result.clone()));
     Ok(result)
 }
@@ -385,7 +432,14 @@ pub fn load(base: &Path) -> Result<Value> {
 #[ignore]
 fn live_talents() -> Result<()> {
     let base = PathBuf::from(std::env::var("FOREVERFORGE_GAME")?);
+    let started = std::time::Instant::now();
     let v = load(&base)?;
+    println!("first read {:?}", started.elapsed());
+    // Saved on disk with its stamp, and a second read is immediate.
+    assert_eq!(cached()["stamp"], v["stamp"]);
+    let again = std::time::Instant::now();
+    assert_eq!(load(&base)?["stamp"], v["stamp"]);
+    assert!(again.elapsed() < std::time::Duration::from_millis(500), "second read took {:?}", again.elapsed());
     let trees = v["trees"].as_array().unwrap();
     assert_eq!(trees.len(), 27);
     let talents: usize = trees.iter().map(|t| t["talents"].as_array().unwrap().len()).sum();
