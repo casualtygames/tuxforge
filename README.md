@@ -18,6 +18,14 @@ Open **Discover** to fetch the [instawow catalogue](https://github.com/layday/in
 
 **Install bundle** downloads again and verifies the reviewed plan. It checks for conflicts before moving any folder, refuses to overwrite existing paths and reverses earlier moves if a later move fails. Every newly managed folder gets a .foreverforge.json membership record. The project appears once under My addons. Updates use newer CurseForge file IDs for these managed releases because modules may have no individual version. All members are backed up and restored together. If the compatible folder set changes between releases, the app blocks the update to prevent accidental ownership changes. Existing unmanaged folders are not adopted automatically.
 
+## Dependencies, pins and filters
+
+My addons flags addons whose `## Dependencies` / `## RequiredDeps` folders aren't installed (`Blizzard_` addons excepted). **Find and review** looks each folder up in the catalogue (preferring a project whose only folder it is), falling back to an exact-name live lookup. It reviews each project like Discover and installs only the ones that really ship a missing folder.
+
+**Pin version** stops offering updates for an addon. **Skip <version>** ignores that one release until a newer one appears. Both are stored locally (`holds` in the app's storage) and shown as Pinned or Skipped.
+
+Filter chips narrow the list to updates, failed checks, unmapped, missing dependency, out of date, or held addons. The list can be sorted by name or by when each folder last changed.
+
 ## Saved settings (WTF)
 
 The Backups page can back up `_forever_/WTF` (UI layouts, keybindings and SavedVariables) to `Interface/.foreverforge/settings/<milliseconds>.zip`, separately from addon backups. Symlinks and special files are left out. Restore first backs up the current WTF, then extracts into a staging folder and swaps it in atomically. Entries must be relative paths without `..`. Unicode is allowed, for realm and character names. Exit WoW completely before restoring, because WoW writes WTF on /reload and logout. Automatic backup cleanup applies to these too, but always keeps the newest.

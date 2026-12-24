@@ -25,6 +25,9 @@ pub struct Addon {
     pub linked: bool,
     pub contract: Option<String>,
     pub requires: String,
+    /// When the folder last changed (ms), roughly when it was installed or
+    /// updated, for sorting.
+    pub modified: u64,
 }
 pub fn safe(s: &str) -> bool {
     !s.is_empty()
@@ -245,6 +248,12 @@ pub fn inspect(base: &Path, name: &str) -> Result<Addon> {
             .or(f.get("requireddeps"))
             .cloned()
             .unwrap_or_default(),
+        modified: dir
+            .symlink_metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64),
     })
 }
 pub fn scan(base: &Path) -> Result<Vec<Addon>> {

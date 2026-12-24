@@ -53,7 +53,10 @@ export function Discover({
     [limit, more] = useState(20),
     [single, only] = useState(false),
     [live, found] = useState<{ query: string; projects: Project[] }>(),
-    [searching, wait] = useState(false);
+    [searching, wait] = useState(false),
+    [hide, hideInstalled] = useState(
+      localStorage.getItem("hideinstalled") === "1",
+    );
   const trimmed = query.trim();
   // The instawow catalogue stops at 10,000 CurseForge projects, so popular
   // addons can be missing. Ask CurseForge directly once typing pauses.
@@ -88,12 +91,14 @@ export function Discover({
           .includes(t),
       ),
   );
-  const matches = single
-    ? local
-    : [
-        ...local,
-        ...remote.filter((r) => !local.some((p) => p.id === r.id)),
-      ].sort((a, b) => b.downloads - a.downloads);
+  const matches = (
+    single
+      ? local
+      : [
+          ...local,
+          ...remote.filter((r) => !local.some((p) => p.id === r.id)),
+        ].sort((a, b) => b.downloads - a.downloads)
+  ).filter((p) => !hide || !installed.has(p.id));
   const selected = [...projects, ...remote].find((p) => p.id === plan?.id);
   return (
     <>
@@ -118,24 +123,46 @@ export function Discover({
         </button>
       </div>
       <div className="flex justify-between items-center mb-4">
-        <p>
-          {matches.length.toLocaleString()} Forever projects · Most downloaded
-          first
-          {searching && " · Searching CurseForge…"}
-        </p>
-        <label className="text-sm cursor-pointer">
-          <input
-            type="checkbox"
-            style={{ width: "auto" }}
-            checked={single}
-            onChange={(e) => {
-              only(e.target.checked);
-              more(20);
-              clear();
-            }}
-          />
-          Single-folder catalogue entries
-        </label>
+        {trimmed || !projects.length ? (
+          <p>
+            {matches.length.toLocaleString()} Forever projects · Most downloaded
+            first
+            {searching && " · Searching CurseForge…"}
+          </p>
+        ) : (
+          <h2 className="m-0">Most popular Forever addons</h2>
+        )}
+        <div className="flex gap-2">
+          <label className="text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              style={{ width: "auto" }}
+              checked={hide}
+              onChange={(e) => {
+                hideInstalled(e.target.checked);
+                localStorage.setItem(
+                  "hideinstalled",
+                  e.target.checked ? "1" : "",
+                );
+                more(20);
+              }}
+            />
+            Hide installed
+          </label>
+          <label className="text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              style={{ width: "auto" }}
+              checked={single}
+              onChange={(e) => {
+                only(e.target.checked);
+                more(20);
+                clear();
+              }}
+            />
+            Single-folder catalogue entries
+          </label>
+        </div>
       </div>
       {plan && selected && (
         <section className="panel p-5 mb-4">
@@ -220,6 +247,11 @@ export function Discover({
       <section className="panel overflow-hidden">
         {matches.slice(0, limit).map((p) => (
           <article key={p.id} className="flex items-center gap-4 px-5 py-4">
+            {!trimmed && !hide && (
+              <span className="text-zinc-500 tabular-nums w-8 text-right">
+                #{matches.indexOf(p) + 1}
+              </span>
+            )}
             <div className="flex-1 min-w-0 break-words">
               <strong>{p.name}</strong>
               <p>

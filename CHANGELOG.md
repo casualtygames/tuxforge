@@ -6,6 +6,10 @@ developers.
 
 ## Unreleased
 
+- Missing dependencies: addons whose required addons aren't installed are flagged, and ForeverForge can find, review and install what's missing.
+- Pin an addon to keep its current version, or skip one release. Held-back updates aren't offered or counted until you unpin, or a newer release than the skipped one arrives.
+- Quick filters on My addons (updates, couldn't check, unmapped, missing dependency, out of date, pinned) and sorting by recently installed or updated.
+- Discover opens on the most popular Forever addons, with an option to hide ones you already have.
 - See what's new before updating an addon: when a release includes a changelog, it appears under the update and in Discover's Review.
 - Back up and restore your saved settings (the WTF folder: UI layouts, keybindings and addon settings) from the Backups page. Restoring backs up your current settings first, so it can be undone.
 - Export your addon list to a file, and import one to install everything on it, for a new PC or to share a setup. Each addon is checked before anything is installed.

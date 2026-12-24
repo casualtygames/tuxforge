@@ -1,6 +1,13 @@
 import { useRef, useState } from "react";
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { Upload, FileDown, FolderOpen, ArrowDownToLine } from "lucide-react";
+import {
+  Upload,
+  FileDown,
+  FolderOpen,
+  ArrowDownToLine,
+  Puzzle,
+  Search,
+} from "lucide-react";
 
 type Entry = {
   id: number;
@@ -8,7 +15,11 @@ type Entry = {
   status: "installed" | "ready" | "error";
   plan?: { version: string; folders: string[] };
   error?: string;
+  /** For dependencies: the missing folders this project ships. */
+  provides?: string[];
 };
+/** A required folder that isn't installed, and the addons needing it. */
+export type Missing = { folder: string; by: string[] };
 type Progress = { done: number; total: number; name: string };
 type Result = { id: number; name: string; ok: boolean; error?: string };
 
@@ -18,8 +29,10 @@ export function AddonListTools({
   official,
   enabled,
   run,
+  missing,
   children,
 }: {
+  missing: Missing[];
   children?: React.ReactNode;
   busy: boolean;
   official: boolean;
@@ -31,7 +44,9 @@ export function AddonListTools({
     [review, setReview] = useState<Entry[]>(),
     [reviewing, setReviewing] = useState<Progress>(),
     [results, setResults] = useState<Result[]>(),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [deps, setDeps] = useState(false),
+    [unresolved, setUnresolved] = useState<string[]>([]);
   async function exportList() {
     setError("");
     try {
@@ -51,6 +66,8 @@ export function AddonListTools({
     setSaved("");
     setResults(undefined);
     setReview(undefined);
+    setDeps(false);
+    setUnresolved([]);
     const progress = new Channel<Progress>();
     progress.onmessage = setReviewing;
     setReviewing({ done: 0, total: 0, name: "" });
@@ -62,6 +79,32 @@ export function AddonListTools({
           progress,
         }),
       );
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setReviewing(undefined);
+    }
+  }
+  async function findDependencies() {
+    setError("");
+    setSaved("");
+    setResults(undefined);
+    setReview(undefined);
+    setDeps(true);
+    const progress = new Channel<Progress>();
+    progress.onmessage = setReviewing;
+    setReviewing({ done: 0, total: 0, name: "" });
+    try {
+      const found = await invoke<{ reviews: Entry[]; unresolved: string[] }>(
+        "execute",
+        {
+          action: "dependencies",
+          args: { folders: missing.map((m) => m.folder), official },
+          progress,
+        },
+      );
+      setReview(found.reviews);
+      setUnresolved(found.unresolved);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -106,6 +149,31 @@ export function AddonListTools({
         />
         {children}
       </div>
+      {missing.length > 0 && !review && !reviewing && (
+        <section className="panel p-5 mb-4 basis-full order-last flex items-center justify-between gap-4">
+          <div className="min-w-0 break-words">
+            <h2 className="flex items-center gap-2">
+              <Puzzle className="text-orange-300" />
+              {missing.length === 1
+                ? "1 required addon is missing"
+                : missing.length + " required addons are missing"}
+            </h2>
+            {missing.map((m) => (
+              <p key={m.folder}>
+                {m.folder} · needed by {m.by.join(", ")}
+              </p>
+            ))}
+          </div>
+          <button
+            className="primary shrink-0"
+            disabled={busy || !enabled}
+            onClick={findDependencies}
+          >
+            <Search />
+            Find and review
+          </button>
+        </section>
+      )}
       {(saved || error || reviewing || review || results) && (
         <section className="panel p-5 mb-4 basis-full order-last">
           {saved && (
@@ -139,11 +207,19 @@ export function AddonListTools({
           )}
           {review && (
             <>
-              <h2>Import addon list</h2>
+              <h2>
+                {deps ? "Install missing dependencies" : "Import addon list"}
+              </h2>
               <p>
                 Each addon was downloaded and checked like Review in Discover.
                 Close WoW before installing.
               </p>
+              {unresolved.length > 0 && (
+                <p className="text-orange-300">
+                  Couldn't find {unresolved.join(", ")} on CurseForge. Search
+                  for it in Discover, or it may come bundled with another addon.
+                </p>
+              )}
               <div className="my-3">
                 {review.map((e) => (
                   <div
@@ -156,7 +232,10 @@ export function AddonListTools({
                         {e.status === "installed"
                           ? "Already installed"
                           : e.status === "ready"
-                            ? e.plan?.version +
+                            ? (e.provides?.length
+                                ? "Provides " + e.provides.join(", ") + " · "
+                                : "") +
+                              e.plan?.version +
                               " · " +
                               e.plan?.folders.join(", ")
                             : e.error}

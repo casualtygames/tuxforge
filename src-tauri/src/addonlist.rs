@@ -101,14 +101,77 @@ fn parse(text: &str) -> Result<Vec<(u64, String)>> {
     ensure!(out.len() <= 500, "Too many addons in the list");
     Ok(out)
 }
-/// Reviews every listed project that isn't installed yet, like Discover's
-/// Review. Reports progress per project.
 pub fn preview(
     base: &Path,
     args: &Value,
     progress: &dyn Fn(usize, usize, &str),
 ) -> Result<Value> {
     let projects = parse(args["text"].as_str().context("Missing addon list")?)?;
+    review(base, projects, &args["official"], progress)
+}
+/// Finds and reviews the projects providing missing required folders. Each
+/// review must actually ship the folder. Returns the reviews and the
+/// folders no project was found for.
+pub fn dependencies(
+    base: &Path,
+    args: &Value,
+    progress: &dyn Fn(usize, usize, &str),
+) -> Result<Value> {
+    let folders: Vec<&str> = args["folders"]
+        .as_array()
+        .context("Missing dependencies")?
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|f| safe(f))
+        .take(50)
+        .collect();
+    let mut projects: Vec<(u64, String)> = vec![];
+    let mut unresolved = vec![];
+    for (i, folder) in folders.iter().enumerate() {
+        progress(i, folders.len(), folder);
+        let live = || {
+            api::search(folder, args["official"] != true)
+                .ok()?
+                .into_iter()
+                .find(|v| {
+                    v["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(folder))
+                        || v["slug"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(folder))
+                })
+                .and_then(|v| Some((v["id"].as_u64()?, v["name"].as_str()?.to_string())))
+        };
+        match discover::provider(folder).or_else(live) {
+            Some(p) if !projects.iter().any(|(id, _)| *id == p.0) => projects.push(p),
+            Some(_) => {}
+            None => unresolved.push(*folder),
+        }
+    }
+    let mut reviews = review(base, projects, &args["official"], progress)?;
+    // A project that doesn't ship any wanted folder can't help.
+    for r in reviews.as_array_mut().into_iter().flatten() {
+        let ships: Vec<&str> = r["plan"]["folders"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|f| folders.iter().any(|w| w.eq_ignore_ascii_case(f)))
+            .collect();
+        if r["status"] == "ready" && ships.is_empty() {
+            r["status"] = json!("error");
+            r["error"] = json!("Doesn't include a missing folder");
+        } else {
+            r["provides"] = json!(ships);
+        }
+    }
+    Ok(json!({"reviews": reviews, "unresolved": unresolved}))
+}
+/// Reviews every project that isn't installed yet, like Discover's Review.
+/// Reports progress per project.
+fn review(
+    base: &Path,
+    projects: Vec<(u64, String)>,
+    official: &Value,
+    progress: &dyn Fn(usize, usize, &str),
+) -> Result<Value> {
     let installed: Vec<u64> = scan(base)?.iter().filter_map(|a| a.project).collect();
     let total = projects.len();
     let mut out = vec![];
@@ -119,8 +182,8 @@ pub fn preview(
             continue;
         }
         discover::remember(id, &name);
-        let review = discover::prepare(base, &json!({"id":id,"official":args["official"]}), false);
-        out.push(match review {
+        let plan = discover::prepare(base, &json!({"id":id,"official":official}), false);
+        out.push(match plan {
             Ok(plan) if plan["errors"].as_array().is_some_and(|e| e.is_empty()) => {
                 json!({"id":id,"name":name,"status":"ready","plan":plan})
             }

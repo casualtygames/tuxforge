@@ -1,6 +1,6 @@
 import { Discover, type Plan, type Project } from "./Discover";
 import { LinkPanel } from "./Link";
-import { AddonListTools } from "./AddonList";
+import { AddonListTools, type Missing } from "./AddonList";
 import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,6 +23,9 @@ import {
   RotateCcw,
   Trash2,
   Unlink,
+  Pin,
+  PinOff,
+  SkipForward,
 } from "lucide-react";
 import "./style.css";
 type Addon = {
@@ -36,6 +39,7 @@ type Addon = {
   camelot: boolean | null;
   contract?: string;
   requires: string;
+  modified: number;
   bundle?: { folders: string[]; file: number };
 };
 type Backup = { id: string; addons: Addon[]; size: number; removed: boolean };
@@ -121,6 +125,7 @@ type Library = {
   addons: Addon[];
   history: Backup[];
   settings?: { id: string; size: number }[];
+  folders?: string[];
   game?: Game;
 };
 type FileInfo = {
@@ -132,6 +137,8 @@ type FileInfo = {
   changelog?: string;
   folders: string[];
   error?: string;
+  /** An update held back by the user. */
+  held?: "pinned" | "skipped";
 };
 type Check = { kind: number | null; results: Record<string, FileInfo> };
 // A startup check is skipped when the last one finished this recently; its
@@ -153,16 +160,44 @@ function ago(at: number) {
   const h = Math.floor(min / 60);
   return h < 24 ? h + " h ago" : Math.floor(h / 24) + " d ago";
 }
+/** Per addon: pinned at its installed version, or one release skipped. */
+type Holds = Record<string, { pin?: boolean; skip?: number }>;
+function loadHolds(): Holds {
+  try {
+    const h = JSON.parse(localStorage.getItem("holds") ?? "{}");
+    return h && typeof h === "object" ? h : {};
+  } catch {
+    return {};
+  }
+}
+/** The check with held-back updates marked and no longer offered. */
+function applyHolds(c: Check, holds: Holds): Check {
+  const results = Object.fromEntries(
+    Object.entries(c.results).map(([n, f]) => {
+      const held: FileInfo["held"] = !f.newer
+        ? undefined
+        : holds[n]?.pin
+          ? "pinned"
+          : holds[n]?.skip === f.file
+            ? "skipped"
+            : undefined;
+      return [n, held ? { ...f, newer: false, held } : f];
+    }),
+  );
+  return { ...c, results };
+}
 /** One line for the result of an update check. */
 function summarize(c: Check) {
   const all = Object.values(c.results);
   const updates = all.filter((f) => f.newer).length,
-    failed = all.filter((f) => f.error).length;
+    failed = all.filter((f) => f.error).length,
+    held = all.filter((f) => f.held).length;
   const parts = [
     updates
       ? updates + (updates === 1 ? " update available" : " updates available")
       : "Everything checked is up to date",
   ];
+  if (held) parts.push(held + " held back");
   if (failed)
     parts.push(
       failed + (failed === 1 ? " addon" : " addons") + " couldn't be checked",
@@ -202,9 +237,57 @@ function App() {
     }>(),
     [progress, track] = useState<Progress>(),
     [checkedAt, stamp] = useState(saved()?.at),
-    [showFailed, toggleFailed] = useState(false);
+    [showFailed, toggleFailed] = useState(false),
+    [holds, keepHolds] = useState(loadHolds),
+    [view, choose] = useState("all"),
+    [order, sortBy] = useState(localStorage.getItem("sort") ?? "name");
+  function hold(name: string, h: { pin?: boolean; skip?: number }) {
+    const next = { ...holds };
+    if (h.pin || h.skip !== undefined) next[name] = h;
+    else delete next[name];
+    localStorage.setItem("holds", JSON.stringify(next));
+    keepHolds(next);
+  }
   const appUpdate = useAppUpdate();
-  const results = check?.results ?? {};
+  const results = check ? applyHolds(check, holds).results : {};
+  // Required folders that aren't installed, ignoring the game's own.
+  const present = new Set(
+    (library.folders ?? library.addons.flatMap(foldersOf)).map((f) =>
+      f.toLowerCase(),
+    ),
+  );
+  const lacking = (a: Addon) =>
+    a.requires
+      .split(",")
+      .map((d) => d.trim())
+      .filter(
+        (d) => d && !/^blizzard_/i.test(d) && !present.has(d.toLowerCase()),
+      );
+  const missing: Missing[] = [];
+  for (const a of library.addons)
+    for (const d of lacking(a)) {
+      const m = missing.find((x) => x.folder.toLowerCase() === d.toLowerCase());
+      if (m) m.by.push(a.name);
+      else missing.push({ folder: d, by: [a.name] });
+    }
+  const views: [string, string, (a: Addon) => boolean][] = [
+    ["all", "All", () => true],
+    ["updates", "Updates", (a) => !!results[a.name]?.newer],
+    ["failed", "Couldn't check", (a) => !!results[a.name]?.error],
+    ["unmapped", "Unmapped", (a) => !a.project],
+    ["missing", "Missing dependency", (a) => lacking(a).length > 0],
+    [
+      "outdated",
+      "Out of date",
+      (a) => a.outdated || !a.compatible || !!results[a.name]?.outdated,
+    ],
+    [
+      "held",
+      "Pinned or skipped",
+      (a) => !!holds[a.name]?.pin || !!results[a.name]?.held,
+    ],
+  ];
+  const inView = views.find((v) => v[0] === view)?.[2] ?? (() => true);
   const game = library.game,
     iface = game?.interface ?? 16001;
   const updates = Object.keys(results).filter((n) => results[n].newer);
@@ -252,7 +335,7 @@ function App() {
       }
       if (action === "check") {
         verified(data);
-        say(summarize(data));
+        say(summarize(applyHolds(data, holds)));
         const at = Date.now();
         localStorage.setItem("lastcheck", JSON.stringify({ at, check: data }));
         stamp(at);
@@ -385,7 +468,12 @@ function App() {
         // Update re-verifies each release, so slightly old results are safe.
         if (last && Date.now() - last.at < FRESH) {
           verified(last.check);
-          say("Checked " + ago(last.at) + ": " + summarize(last.check));
+          say(
+            "Checked " +
+              ago(last.at) +
+              ": " +
+              summarize(applyHolds(last.check, holds)),
+          );
         } else run("check", official ? "official" : "public");
       }
     })();
@@ -594,6 +682,7 @@ function App() {
                 />
               </label>
               <AddonListTools
+                missing={missing}
                 busy={!!busy}
                 official={official}
                 enabled={!!library.path}
@@ -605,6 +694,35 @@ function App() {
                 </button>
               </AddonListTools>
             </div>
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              {views.map(([id, label, test]) => {
+                const count = library.addons.filter(test).length;
+                if (id !== "all" && id !== view && !count) return null;
+                return (
+                  <button
+                    key={id}
+                    className={"chip " + (view === id ? "active" : "")}
+                    aria-pressed={view === id}
+                    onClick={() => choose(id)}
+                  >
+                    {label} <span className="text-zinc-400">{count}</span>
+                  </button>
+                );
+              })}
+              <label className="ml-auto flex items-center gap-2">
+                <small>Sort</small>
+                <select
+                  value={order}
+                  onChange={(e) => {
+                    sortBy(e.target.value);
+                    localStorage.setItem("sort", e.target.value);
+                  }}
+                >
+                  <option value="name">Name</option>
+                  <option value="recent">Recently installed or updated</option>
+                </select>
+              </label>
+            </div>
             <section className="panel overflow-hidden">
               <div className="row heading">
                 {["Addon", "Installed", "Release", "Status"].map((v) => (
@@ -612,8 +730,15 @@ function App() {
                 ))}
               </div>
               {library.addons
-                .filter((a) =>
-                  a.name.toLowerCase().includes(filter.toLowerCase()),
+                .filter(
+                  (a) =>
+                    inView(a) &&
+                    a.name.toLowerCase().includes(filter.toLowerCase()),
+                )
+                .sort((a, b) =>
+                  order === "recent"
+                    ? b.modified - a.modified
+                    : a.name.localeCompare(b.name),
                 )
                 .map((a) => {
                   const n = a.name,
@@ -653,7 +778,14 @@ function App() {
                           {n.replace("_", " ")}
                           <ChevronDown />
                         </button>
-                        <span>{a.version || "Unknown"}</span>
+                        <span>
+                          {a.version || "Unknown"}
+                          {lacking(a).length > 0 && (
+                            <small className="block text-orange-300">
+                              Missing {lacking(a).join(", ")}
+                            </small>
+                          )}
+                        </span>
                         <span>
                           {f?.version || "—"}
                           {f?.outdated && (
@@ -688,13 +820,17 @@ function App() {
                           >
                             {!a.project
                               ? "Unmapped"
-                              : f?.error
-                                ? "Review"
-                                : f?.version
-                                  ? "Current"
-                                  : a.compatible
-                                    ? "Not checked"
-                                    : "Check TOC"}
+                              : f?.held === "skipped"
+                                ? "Skipped " + check?.results[n]?.version
+                                : f?.held || holds[n]?.pin
+                                  ? "Pinned"
+                                  : f?.error
+                                    ? "Review"
+                                    : f?.version
+                                      ? "Current"
+                                      : a.compatible
+                                        ? "Not checked"
+                                        : "Check TOC"}
                           </button>
                         )}
                       </div>
@@ -753,7 +889,46 @@ function App() {
                               }
                             />
                           )}
-                          <div className="flex gap-2 mt-3">
+                          <div className="flex flex-wrap gap-2 mt-3">
+                            {a.project && (
+                              <button
+                                disabled={!!busy}
+                                title={
+                                  holds[n]?.pin
+                                    ? undefined
+                                    : "Keep this version: updates aren't offered until you unpin"
+                                }
+                                onClick={() =>
+                                  hold(n, { ...holds[n], pin: !holds[n]?.pin })
+                                }
+                              >
+                                {holds[n]?.pin ? <PinOff /> : <Pin />}
+                                {holds[n]?.pin ? "Unpin" : "Pin version"}
+                              </button>
+                            )}
+                            {f?.newer && (
+                              <button
+                                disabled={!!busy}
+                                title="Ignore this release; a later one is offered again"
+                                onClick={() =>
+                                  hold(n, { ...holds[n], skip: f.file })
+                                }
+                              >
+                                <SkipForward />
+                                Skip {f.version}
+                              </button>
+                            )}
+                            {f?.held === "skipped" && (
+                              <button
+                                disabled={!!busy}
+                                onClick={() =>
+                                  hold(n, { ...holds[n], skip: undefined })
+                                }
+                              >
+                                <SkipForward />
+                                Stop skipping
+                              </button>
+                            )}
                             {a.linked && (
                               <button
                                 disabled={!!busy}

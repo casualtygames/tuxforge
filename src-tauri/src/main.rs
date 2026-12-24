@@ -140,6 +140,7 @@ fn run(
         "settings_delete" => wtf::delete(&base, args.as_str().context("Missing settings backup")?)?,
         "export" => return addonlist::export(&base),
         "import_preview" => return addonlist::preview(&base, &args, progress),
+        "dependencies" => return addonlist::dependencies(&base, &args, progress),
         "import" => imported = addonlist::install(&base, &args, progress)?,
         "uninstall" => uninstall(&base, args.as_str().context("Missing addon")?)?,
         "delete" => delete_backup(&base, args.as_str().context("Missing backup")?)?,
@@ -153,7 +154,7 @@ fn run(
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
-    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported,"settings":wtf::list(&base)?}))
+    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported,"settings":wtf::list(&base)?,"folders":folders(&base)?}))
 }
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})
@@ -184,6 +185,22 @@ async fn execute(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+/// Every addon folder present, including bundle members and folders
+/// without a readable TOC, for spotting missing dependencies.
+fn folders(base: &Path) -> Result<Vec<String>> {
+    let mut out = vec![];
+    for e in base.read_dir()? {
+        let e = e?;
+        if e.file_type()?.is_dir() {
+            if let Ok(name) = e.file_name().into_string() {
+                if !name.starts_with('.') {
+                    out.push(name)
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 fn main() {
     tauri::Builder::default()

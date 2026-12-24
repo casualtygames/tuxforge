@@ -76,6 +76,22 @@ pub fn load() -> Result<Value> {
     Ok(result)
 }
 
+/// The catalogue project most likely to ship `folder`: one whose only
+/// folder it is, else the most downloaded one that includes it. Loads the
+/// catalogue if needed.
+pub fn provider(folder: &str) -> Option<(u64, String)> {
+    if CATALOGUE.lock().unwrap().is_empty() {
+        load().ok();
+    }
+    let catalogue = CATALOGUE.lock().unwrap();
+    let ships = |p: &&Project| p.folders.iter().any(|f| f.eq_ignore_ascii_case(folder));
+    catalogue
+        .iter()
+        .filter(ships)
+        .find(|p| p.folder.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(folder)))
+        .or_else(|| catalogue.iter().find(ships))
+        .map(|p| (p.id, p.name.clone()))
+}
 /// Makes a project known to Review and Install without the catalogue, as
 /// for an imported addon list.
 pub fn remember(id: u64, name: &str) {

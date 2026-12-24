@@ -164,3 +164,18 @@ input {
 label:focus-within {
   border-color: #ff985b;
 }
+/* Quick filters above the addon list. */
+.chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.chip.active {
+  border-color: #6b4a36;
+}
+select {
+  background: #22232b;
+  border: 1px solid #33353e;
+  border-radius: 9px;
+  padding: 6px 10px;
+}
