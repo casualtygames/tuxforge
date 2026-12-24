@@ -288,7 +288,7 @@ select {
 .talent-tip {
   position: absolute;
   z-index: 20;
-  width: 220px;
+  width: 260px;
   padding: 8px 10px;
   border-radius: 6px;
   background: rgb(9 12 28 / 0.96);
@@ -307,6 +307,14 @@ select {
 }
 .talent-tip .when {
   color: #8fc5ff;
+}
+.talent-tip .desc {
+  margin-top: 4px;
+  color: #ffd100;
+}
+.talent-tip .next {
+  margin-top: 6px;
+  color: #fff;
 }
 .talent-tip .hint {
   margin-top: 4px;

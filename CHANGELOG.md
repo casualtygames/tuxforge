@@ -6,6 +6,7 @@ developers.
 
 ## Unreleased
 
+- Talent tooltips show each talent's description with its numbers for the current rank, plus the next rank's.
 - Talents now use Forever's real talent trees (467 talents, including Forever's new ones like Spearing Strike and Fingers of Frost), all named and with icons.
 - Import builds from ForeverTalent links and the game's own v9_ build codes, and copy any build as a v9_ code. Imported builds get an automatic leveling order. Buttons open WoW Forever build pages on Icy Veins, ForeverTalent and Forever Calc.
 - ForeverForge remembers its window size and whether it was maximized, and its position where the desktop allows it.

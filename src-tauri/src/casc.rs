@@ -470,6 +470,39 @@ impl Table {
             field_bytes: info.iter().map(|i| i.0 / 8).collect(),
         })
     }
+    /// A sparse table made only of strings (like Spell.db2's texts): record
+    /// ID -> its strings, and the table hash for hotfixes.
+    pub fn sparse_strings(b: &[u8]) -> Result<(u32, HashMap<u32, Vec<String>>)> {
+        ensure!(b.get(..4) == Some(b"WDC5"), "Unsupported table format");
+        let hash = le32(b, 152)?;
+        let flags = u16::from_le_bytes(b.get(172..174).context("Truncated table")?.try_into()?);
+        ensure!(flags & 1 == 1, "Not a sparse table");
+        let mut out = HashMap::new();
+        for k in 0..le32(b, 200)? as usize {
+            let s = b.get(204 + 40 * k..244 + 40 * k).context("Truncated table")?;
+            let w = |i: usize| u32::from_le_bytes(s[8 + 4 * i..12 + 4 * i].try_into().unwrap()) as usize;
+            let tact = u64::from_le_bytes(s[..8].try_into()?);
+            // Offset, offset-records end, ID list bytes, relationship bytes,
+            // offset map entries, copy count.
+            let (offset, end, id_size, rel_size, map_count, copies) = (w(0), w(3), w(4), w(5), w(6), w(7));
+            if tact != 0 && b.get(offset..end).is_none_or(|d| d.iter().all(|x| *x == 0)) {
+                continue;
+            }
+            let mut q = end;
+            let ids: Vec<u32> = (0..id_size / 4).map(|i| le32(b, q + 4 * i)).collect::<Result<_>>()?;
+            q += id_size + 8 * copies;
+            let map = q;
+            q += 6 * map_count + rel_size;
+            for i in 0..map_count {
+                let at = le32(b, map + 6 * i)? as usize;
+                let size = u16::from_le_bytes(b.get(map + 6 * i + 4..map + 6 * i + 6).context("Truncated table")?.try_into()?) as usize;
+                let id = le32(b, q + 4 * i).ok().or_else(|| ids.get(i).copied()).unwrap_or(0);
+                let Some(rec) = b.get(at..at + size) else { continue };
+                out.insert(id, split_strings(rec));
+            }
+        }
+        Ok((hash, out))
+    }
     /// A string field: its value is an offset from the field's own position.
     pub fn string(&self, row: &Row, field: usize) -> Option<String> {
         let at = (row.global * self.record_size + self.field_bytes.get(field)?) as i64 + row.get(field) as i64
@@ -481,6 +514,14 @@ impl Table {
     }
 }
 
+/// Null-terminated strings, back to back.
+pub fn split_strings(data: &[u8]) -> Vec<String> {
+    let mut v: Vec<String> = data.split(|b| *b == 0).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
+    if data.last() == Some(&0) {
+        v.pop();
+    }
+    v
+}
 /// Hotfix records the client cached (DBCache.bin, version 9): table hash,
 /// record ID and row bytes for each valid record.
 pub fn hotfixes(path: &Path) -> Vec<(u32, u32, Vec<u8>)> {

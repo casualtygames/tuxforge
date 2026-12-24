@@ -29,6 +29,8 @@ type Talent = {
   requires: Prereq[];
   /** The classic talent this replaces, for converting older builds. */
   legacy?: number | null;
+  /** Tooltip text at each rank, from the game's spell descriptions. */
+  descriptions?: (string | null)[];
 };
 type Tree = {
   id: number;
@@ -577,7 +579,13 @@ export function Talents({ enabled }: { enabled: boolean }) {
                       <div
                         className="talent-tip"
                         style={{
-                          top: y - ICON / 2,
+                          // Lower rows open upward so the text stays in view.
+                          ...(tip.tier >= 4
+                            ? {
+                                top: y + ICON / 2,
+                                transform: "translateY(-100%)",
+                              }
+                            : { top: y - ICON / 2 }),
                           ...(right
                             ? { left: x + ICON / 2 + 8 }
                             : { right: 4 * CELL - x + ICON / 2 + 8 }),
@@ -630,6 +638,24 @@ export function Talents({ enabled }: { enabled: boolean }) {
                             Name not released yet (spell {tip.spells[0]})
                           </p>
                         )}
+                        {(() => {
+                          const text = (rank: number) =>
+                            tip.descriptions?.[rank - 1] ?? null;
+                          const now = text(Math.max(r, 1));
+                          const next =
+                            r > 0 && r < tip.ranks ? text(r + 1) : null;
+                          return (
+                            <>
+                              {now && <p className="desc">{now}</p>}
+                              {next && next !== now && (
+                                <>
+                                  <p className="next">Next rank:</p>
+                                  <p className="desc">{next}</p>
+                                </>
+                              )}
+                            </>
+                          );
+                        })()}
                         <p className="hint">
                           {r < tip.ranks ? "Click to add" : ""}
                           {r < tip.ranks && r > 0 ? " · " : ""}

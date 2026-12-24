@@ -36,6 +36,8 @@ The Talents page reads Forever's talent trees from the installed client's local 
 
 Builds are kept on this computer. They can be shared as `FFB1.` codes, which keep the spend order, or as the game's `v9_<skill line>.<ranks>[-…]` codes, which hold final ranks with one digit per talent in tier-then-column order. Import accepts both, plus ForeverTalent share links (decoded locally, never fetched). Imports without a spend order get one generated: main tree first, lower tiers first. Find-builds buttons open WoW Forever pages on Icy Veins, ForeverTalent and Forever Calc in the browser.
 
+Tooltips show the game's spell description for the current and next rank. The text comes from Spell.db2, with its `$s1`, `$d`, `${…}` and similar variables filled in from SpellEffect, SpellMisc/SpellDuration, SpellAuraOptions and SpellRadius. Per-rank values come from TraitDefinitionEffectPoints curves. Values that depend on your character, like attack power, are shown by name.
+
 ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
 
 ## Saved settings (WTF)

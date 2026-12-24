@@ -24,7 +24,21 @@ const TRAIT_NODE_X_ENTRY: u32 = 4420304;
 const TRAIT_EDGE: u32 = 4420308;
 const TRAIT_DEFINITION: u32 = 4420327;
 const TRAIT_GROUP_DISPLAY: u32 = 7935808;
-const TRAIT_LAYOUTS: [(u32, u32); 7] = [
+// Tooltip text and the numbers it refers to.
+const SPELL: u32 = 1140089;
+const SPELL_EFFECT: u32 = 1140088;
+const SPELL_DURATION: u32 = 1137828;
+const SPELL_AURA_OPTIONS: u32 = 1139952;
+const SPELL_RADIUS: u32 = 1134584;
+const CURVE_POINT: u32 = 892586;
+const TRAIT_EFFECT_POINTS: u32 = 4536895;
+const TRAIT_LAYOUTS: [(u32, u32); 13] = [
+    (SPELL_EFFECT, 0x5362E3D4),
+    (SPELL_DURATION, 0x4FDF0951),
+    (SPELL_AURA_OPTIONS, 0x95F4D5E1),
+    (SPELL_RADIUS, 0xF9A913EE),
+    (CURVE_POINT, 0x7D4954A1),
+    (TRAIT_EFFECT_POINTS, 0x7E18C372),
     (TRAIT_NODE, 0xA01A518A),
     (TRAIT_NODE_ENTRY, 0x733B015D),
     (TRAIT_GROUP_X_NODE, 0xB9288EB8),
@@ -161,6 +175,7 @@ pub fn load(base: &Path) -> Result<Value> {
 
     let mut ids = vec![TALENT, TALENT_TAB, SPELL_NAME, CHR_CLASSES, SPELL_MISC];
     ids.extend(TRAIT_LAYOUTS.iter().map(|(id, _)| *id));
+    ids.push(SPELL);
     let files = storage.files(&ids)?;
     let trait_table = |id: u32| {
         let layout = TRAIT_LAYOUTS.iter().find(|(f, _)| *f == id).map(|(_, l)| *l);
@@ -178,6 +193,7 @@ pub fn load(base: &Path) -> Result<Value> {
         .filter_map(|r| Some((r.rel?, r.get(10))))
         .filter(|(_, icon)| *icon != 0)
         .collect();
+    let book_data = spell_book(&files, &misc, &hotfixes, &trait_table)?;
     let mut wanted: Vec<u32> = vec![UNKNOWN_ICON];
     let mut spell: HashMap<u32, String> = names
         .rows
@@ -291,6 +307,10 @@ pub fn load(base: &Path) -> Result<Value> {
                 *votes.entry(*tab).or_default() += 1;
                 *talent
             });
+            let book = spelltext::Book { spells: &book_data.0, ranked: &book_data.1 };
+            let descriptions: Vec<Option<String>> = (1..=*ranks as usize)
+                .map(|r| book.describe(spell_id, r).filter(|d| !d.is_empty()))
+                .collect();
             let column = (((x - LEFT).rem_euclid(TAB_WIDTH)) as f64 / GRID).round() as i64;
             let tier = ((y - TOP) as f64 / GRID).round() as i64;
             if !(0..4).contains(&column) || !(0..12).contains(&tier) {
@@ -312,6 +332,7 @@ pub fn load(base: &Path) -> Result<Value> {
                 "spells": [spell_id],
                 "requires": requires,
                 "legacy": legacy,
+                "descriptions": descriptions,
             }));
         }
         list.sort_by_key(|t| (t["tier"].as_u64(), t["column"].as_u64()));
@@ -392,5 +413,109 @@ fn live_talents() -> Result<()> {
         std::fs::write(out, v.to_string())?;
     }
     assert!(talents > 450 && unnamed <= 20);
+    let all: Vec<&Value> = trees.iter().flat_map(|t| t["talents"].as_array().unwrap()).collect();
+    let described = all.iter().filter(|t| t["descriptions"][0].is_string()).count();
+    let leftover = all
+        .iter()
+        .filter_map(|t| t["descriptions"][0].as_str())
+        .filter(|d| d.contains('$'))
+        .count();
+    println!("{described} talents described, {leftover} with unfilled variables");
+    for t in all.iter().filter(|t| t["descriptions"][0].is_string()).step_by(37) {
+        println!("  {}: {}", t["name"], t["descriptions"]);
+    }
+    for d in all.iter().filter_map(|t| t["descriptions"][0].as_str()).filter(|d| d.contains('$')).take(12) {
+        println!("  unfilled: {d}");
+    }
+    assert!(described > 440);
     Ok(())
+}
+
+type Spells = HashMap<u32, spelltext::Spell>;
+type Ranked = HashMap<(u32, u32), Vec<f64>>;
+/// Spell texts with their effect values, durations and the like, plus the
+/// per-rank values talents set through TraitDefinitionEffectPoints.
+fn spell_book(
+    files: &HashMap<u32, Vec<u8>>,
+    misc: &Table,
+    hotfixes: &[(u32, u32, Vec<u8>)],
+    trait_table: &dyn Fn(u32) -> Result<Table>,
+) -> Result<(Spells, Ranked)> {
+    let float = |v: u32| f32::from_bits(v) as f64;
+    let (hash, mut texts) = Table::sparse_strings(files.get(&SPELL).context("Game table Spell missing")?)?;
+    for (t, id, data) in hotfixes {
+        if *t == hash {
+            texts.insert(*id, casc::split_strings(data));
+        }
+    }
+    let mut spells: Spells = texts
+        .into_iter()
+        .map(|(id, t)| {
+            // NameSubtext, Description, AuraDescription.
+            let spell = spelltext::Spell {
+                description: t.get(1).cloned().unwrap_or_default(),
+                aura: t.get(2).cloned().unwrap_or_default(),
+                ..Default::default()
+            };
+            (id, spell)
+        })
+        .collect();
+    // SpellRadius: Radius 0. SpellDuration: Duration 0.
+    let radius: HashMap<u32, f64> = trait_table(SPELL_RADIUS)?.rows.iter().map(|r| (r.id, float(r.get(0)))).collect();
+    let duration: HashMap<u32, f64> = trait_table(SPELL_DURATION)?.rows.iter().map(|r| (r.id, r.get(0) as i32 as f64)).collect();
+    // SpellEffect: DifficultyID 1, EffectIndex 2, EffectAuraPeriod 6,
+    // EffectBasePointsF 22, EffectRadiusIndex 26; SpellID relation.
+    for r in &trait_table(SPELL_EFFECT)?.rows {
+        let (Some(spell), 0) = (r.rel, r.get(1)) else { continue };
+        // Spells without text of their own are still referred to by others.
+        let s = spells.entry(spell).or_default();
+        let effect = spelltext::Effect {
+            base: float(r.get(22)),
+            period: r.get(6) as f64,
+            radius: r.vals[26].iter().find_map(|i| radius.get(i).filter(|r| **r > 0.0)).copied().unwrap_or(0.0),
+        };
+        s.effects.insert(r.get(2), effect);
+    }
+    // SpellMisc: DifficultyID 1, DurationIndex 3.
+    for r in &misc.rows {
+        if let (Some(spell), 0) = (r.rel, r.get(1)) {
+            if let Some(d) = duration.get(&r.get(3)) {
+                spells.entry(spell).or_default().duration = *d;
+            }
+        }
+    }
+    // SpellAuraOptions: DifficultyID 0, CumulativeAura 1,
+    // ProcCategoryRecovery 2, ProcChance 3, ProcCharges 4.
+    for r in &trait_table(SPELL_AURA_OPTIONS)?.rows {
+        if let (Some(spell), 0) = (r.rel, r.get(0)) {
+            let s = spells.entry(spell).or_default();
+            (s.stacks, s.proc_cooldown, s.proc_chance, s.proc_charges) =
+                (r.get(1) as f64, r.get(2) as f64, r.get(3) as f64, r.get(4) as f64);
+        }
+    }
+    // CurvePoint: Pos 0 (rank, value), CurveID 3, OrderIndex 4.
+    let mut curves: HashMap<u32, Vec<(u32, f64, f64)>> = HashMap::new();
+    for r in &trait_table(CURVE_POINT)?.rows {
+        let pos = &r.vals[0];
+        if pos.len() == 2 {
+            curves.entry(r.get(3)).or_default().push((r.get(4), float(pos[0]), float(pos[1])));
+        }
+    }
+    // TraitDefinitionEffectPoints: definition 1, effect index 2, curve 4.
+    // TraitDefinition: ID 3, SpellID 4.
+    let spell_of: HashMap<u32, u32> = trait_table(TRAIT_DEFINITION)?.rows.iter().map(|r| (r.get(3), r.get(4))).collect();
+    let mut ranked: Ranked = HashMap::new();
+    for r in &trait_table(TRAIT_EFFECT_POINTS)?.rows {
+        let (Some(spell), Some(points)) = (spell_of.get(&r.get(1)), curves.get_mut(&r.get(4))) else { continue };
+        points.sort_by_key(|p| p.0);
+        // One point per rank: (1, value at rank 1), (2, ...), ...
+        let max = points.iter().map(|p| p.1).fold(0.0, f64::max).round() as usize;
+        let values = (1..=max.min(10))
+            .map(|rank| {
+                points.iter().rev().find(|p| p.1 <= rank as f64 + 0.01).or(points.first()).map_or(0.0, |p| p.2)
+            })
+            .collect();
+        ranked.insert((*spell, r.get(2)), values);
+    }
+    Ok((spells, ranked))
 }

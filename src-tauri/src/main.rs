@@ -18,6 +18,7 @@ mod local;
 mod blp;
 mod casc;
 mod selfupdate;
+mod spelltext;
 mod talents;
 mod window;
 mod wtf;
