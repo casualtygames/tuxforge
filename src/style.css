@@ -1,0 +1,148 @@
+@import "tailwindcss";
+:root {
+  color-scheme: dark;
+  color: #f2f2f5;
+  font:
+    14px/1.5 Inter,
+    "Noto Sans",
+    sans-serif;
+}
+main {
+  background:
+    radial-gradient(ellipse at 75% -35%, #362821, transparent 50%), #101115;
+}
+aside {
+  background: #16171d;
+  border-right: 1px solid #2b2c33;
+}
+button,
+label,
+textarea {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 9px;
+  padding: 10px 14px;
+  background: #22232b;
+  border: 1px solid #33353e;
+  font-weight: 550;
+}
+button {
+  cursor: pointer;
+  transition: background 0.15s;
+}
+button:enabled:hover {
+  background: #34353e;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+aside button {
+  background: none;
+  border: 0;
+  color: #aaaeba;
+  margin-bottom: 5px;
+}
+.active {
+  background: #362721;
+  color: #ffa76e;
+}
+.primary {
+  background: #ff985b;
+  color: #26160c;
+  border: 0;
+}
+.primary:enabled:hover {
+  background: #ffb183;
+}
+h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.7px;
+}
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+small {
+  font-size: 11px;
+  color: #a1a4b2;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  font-weight: 600;
+}
+p,
+.status {
+  font-size: 13px;
+  color: #a8aaba;
+  line-height: 1.8;
+}
+svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.panel {
+  border: 1px solid #2e3038;
+  background: #191a21;
+  border-radius: 13px;
+}
+.row {
+  display: grid;
+  grid-template-columns: 2.2fr 1.1fr 1fr 1fr;
+  align-items: center;
+  min-height: 76px;
+  padding: 0 18px;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.heading {
+  min-height: 44px;
+  background: #1f2028;
+}
+article {
+  border-top: 1px solid #2c2e36;
+}
+.name,
+.status {
+  background: none;
+  border: 0;
+  padding: 4px;
+  justify-self: start;
+  text-align: left;
+}
+.name > svg {
+  width: 13px;
+  color: #9094a0;
+}
+.name span {
+  padding: 10px;
+  border-radius: 10px;
+}
+.purple {
+  background: #352c48;
+  color: #c2a6ff;
+}
+.green {
+  background: #193635;
+  color: #7ad8b6;
+}
+.ok {
+  color: #76dab4;
+}
+.details {
+  padding: 0 24px 18px;
+}
+textarea,
+label {
+  background: #121319;
+  font-weight: 400;
+}
+input {
+  width: 100%;
+  outline: none;
+}
+label:focus-within {
+  border-color: #ff985b;
+}

@@ -1,0 +1,130 @@
+use super::*;
+use std::{ffi::CString, io::Cursor, os::unix::ffi::OsStrExt};
+pub const MAX: u64 = 128 << 20;
+pub fn extract(bytes: &[u8], dest: &Path) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes))?;
+    ensure!(zip.len() <= 25000, "Too many entries");
+    let mut remaining = 512 << 20;
+    let mut seen = std::collections::HashSet::new();
+    for i in 0..zip.len() {
+        let file = zip.by_index(i)?;
+        let raw = file.name().strip_suffix('/').unwrap_or(file.name());
+        ensure!(
+            raw.len() < 1024
+                && raw.split('/').count() < 40
+                && raw.split('/').all(safe)
+                && seen.insert(raw.to_ascii_lowercase()),
+            "Unsafe or duplicate ZIP entry"
+        );
+        ensure!(
+            file.is_dir() || raw.contains('/'),
+            "Unexpected top-level file {raw}"
+        );
+        let mode = file.unix_mode().unwrap_or(0) & 0o170000;
+        ensure!(
+            mode == 0 || mode == if file.is_dir() { 0o040000 } else { 0o100000 },
+            "Special file rejected"
+        );
+        let target = dest.join(raw);
+        if file.is_dir() {
+            fs::create_dir_all(target)?;
+            continue;
+        }
+        let size = file.size();
+        ensure!(
+            size <= remaining && size <= 64 << 20,
+            "Expanded size exceeded"
+        );
+        remaining -= size;
+        fs::create_dir_all(target.parent().unwrap())?;
+        let mut out = fs::File::create_new(target)?;
+        ensure!(
+            std::io::copy(&mut file.take(size + 1), &mut out)? == size,
+            "Invalid entry length"
+        );
+    }
+    Ok(())
+}
+#[cfg(test)]
+pub fn unpack(bytes: &[u8], dest: &Path, owner: &str) -> Result<()> {
+    extract(bytes, dest)?;
+    ensure!(inspect(dest, owner)?.compatible, "Missing primary addon");
+    Ok(())
+}
+pub fn history(base: &Path) -> PathBuf {
+    base.parent().unwrap().join(".foreverforge")
+}
+pub fn backups(base: &Path) -> Result<Vec<Value>> {
+    let h = history(base);
+    let mut list = vec![];
+    if directory(&h) {
+        for entry in h.read_dir()? {
+            let e = entry?;
+            let id = e.file_name().to_string_lossy().to_string();
+            if id.parse::<u128>().is_ok() && directory(&e.path()) {
+                let addons = scan(&e.path())?;
+                if !addons.is_empty() {
+                    list.push(json!({"id":id,"addons":addons}))
+                }
+            }
+        }
+    }
+    list.sort_by_key(|v| std::cmp::Reverse(v["id"].as_str().unwrap().to_owned()));
+    Ok(list)
+}
+fn exchange(a: &Path, b: &Path) -> Result<()> {
+    let a = CString::new(a.as_os_str().as_bytes())?;
+    let b = CString::new(b.as_os_str().as_bytes())?;
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            a.as_ptr(),
+            libc::AT_FDCWD,
+            b.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+pub fn acquire(base: &Path) -> Result<fs::File> {
+    let h = history(base);
+    if !h.try_exists()? {
+        fs::create_dir(&h)?
+    }
+    ensure!(directory(&h), "Invalid backup root");
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(h.join(".lock"))?;
+    fs2::FileExt::try_lock_exclusive(&lock)?;
+    Ok(lock)
+}
+pub fn commit(base: &Path, source: &Path, upgrade: bool) -> Result<()> {
+    let _lock = acquire(base)?;
+    let h = history(base);
+    let names = validate(base, source, upgrade)?;
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis()
+        .to_string();
+    let backup = h.join(id);
+    ensure!(!backup.try_exists()?, "Backup exists");
+    // Move staging out of automatic cleanup before any live files enter it.
+    fs::rename(source, &backup)?;
+    let swap = |n: &String| exchange(&base.join(n), &backup.join(n));
+    for (i, name) in names.iter().enumerate() {
+        if let Err(error) = swap(name) {
+            for prior in names[..i].iter().rev() {
+                swap(prior).context("Recovery incomplete. Inspect backup directory")?
+            }
+            fs::rename(&backup, source)?;
+            return Err(error);
+        }
+    }
+    Ok(())
+}

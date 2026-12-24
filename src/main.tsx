@@ -1,0 +1,591 @@
+import { Discover, type Plan, type Project } from "./Discover";
+import { useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  Boxes,
+  History,
+  Settings,
+  RefreshCw,
+  ArrowDownToLine,
+  Map,
+  Database,
+  ScrollText,
+  Compass,
+  ShieldCheck,
+  ChevronDown,
+  Search,
+  HardDrive,
+  Lock,
+  RotateCcw,
+} from "lucide-react";
+import "./style.css";
+type Addon = {
+  name: string;
+  version: string;
+  project?: number;
+  toc: string;
+  compatible: boolean;
+  outdated: boolean;
+  camelot: boolean | null;
+  contract?: string;
+  requires: string;
+  bundle?: { folders: string[]; file: number };
+};
+type Game = { version: string; interface: number; detected: boolean };
+type Library = {
+  path: string;
+  addons: Addon[];
+  history: { id: string; addons: Addon[] }[];
+  game?: Game;
+};
+type FileInfo = {
+  contract?: string;
+  version: string;
+  file: number;
+  newer: boolean;
+  outdated?: boolean;
+  folders: string[];
+  error?: string;
+};
+type Check = { kind: number | null; results: Record<string, FileInfo> };
+const pages = ["My addons", "Discover", "Backups", "Settings"];
+const icons = [Boxes, Search, History, Settings];
+function App() {
+  const [projects, list] = useState<Project[]>([]),
+    [plan, review] = useState<Plan>();
+  const [page, go] = useState(0),
+    [official, chooseOfficial] = useState(
+      localStorage.getItem("provider") === "official",
+    ),
+    [autoCheck, chooseAutoCheck] = useState(
+      localStorage.getItem("autocheck") === "1",
+    ),
+    [library, set] = useState<Library>({ path: "", addons: [], history: [] }),
+    [busy, work] = useState(""),
+    [message, say] = useState(""),
+    [check, verified] = useState<Check>(),
+    [path, edit] = useState(""),
+    [key, secret] = useState(""),
+    [filter, search] = useState(""),
+    [open, expand] = useState("");
+  const results = check?.results ?? {};
+  const game = library.game,
+    iface = game?.interface ?? 16001;
+  const updates = Object.keys(results).filter((n) => results[n].newer);
+  const all = updates.filter(
+    (n) =>
+      !updates.some(
+        (other) => other !== n && results[other].folders.includes(n),
+      ),
+  );
+  async function run(action: string, args: unknown = null) {
+    work(action);
+    if (action !== "install") review(undefined);
+    say("");
+    if (action !== "restore" && action !== "update") verified(undefined);
+    try {
+      const data = await invoke<any>("execute", { action, args });
+      if (action === "catalogue") {
+        list(data);
+        return;
+      }
+      if (action === "preview") {
+        review(data);
+        return;
+      }
+      if (action === "check") {
+        verified(data);
+        return;
+      }
+      if (action === "key") {
+        secret("");
+        say(args ? "Key saved in Secret Service." : "Key removed.");
+        return;
+      }
+      if (action === "update" && check) {
+        // Keep the other pending updates. Drop only results that touch the
+        // folders just replaced; the backend re-verifies the rest on apply.
+        const selection = args as Record<string, FileInfo>;
+        const replaced = new Set(
+          Object.entries(selection).flatMap(([n, f]) => [
+            n,
+            ...(f.folders ?? []),
+          ]),
+        );
+        const left = Object.fromEntries(
+          Object.entries(check.results).filter(
+            ([n, f]) =>
+              // Failed checks carry only an error and no folder list.
+              !replaced.has(n) &&
+              !(f.folders ?? []).some((x) => replaced.has(x)),
+          ),
+        );
+        verified(
+          Object.keys(left).length ? { ...check, results: left } : undefined,
+        );
+      } else verified(undefined);
+      set(data);
+      edit(data.path);
+      if (!data.path) go(3);
+      if (action === "install") {
+        review(undefined);
+        search("");
+        go(0);
+        say("Installed " + plan?.folder + ". Restart WoW to load the addon.");
+      } else if (["update", "restore"].includes(action))
+        say("Changes applied. Previous folders are available in Backups.");
+      else if (action !== "scan") say("Installation saved.");
+      return data;
+    } catch (e) {
+      say(String(e));
+      if (action === "scan") go(3);
+    } finally {
+      work("");
+    }
+  }
+  useEffect(() => {
+    run("scan").then((data) => {
+      if (autoCheck && data?.path && data.addons.length)
+        run("check", official ? "official" : "public");
+    });
+  }, []);
+  function install(names: string[]) {
+    const list = names.flatMap((n) => results[n].folders);
+    if (
+      confirm(
+        "Close World of Warcraft before continuing. Back up and replace " +
+          list.join(", ") +
+          "?",
+      )
+    )
+      run("update", Object.fromEntries(names.map((n) => [n, results[n]])));
+  }
+  return (
+    <div className="flex min-h-screen">
+      <aside className="flex flex-col p-4 w-[205px] shrink-0">
+        <div className="flex items-center gap-2 px-2 mt-3 mb-12 text-lg font-bold">
+          <img src="/forge.png" width="31" />
+          ForeverForge
+        </div>
+        <small className="px-3 mb-3">Workspace</small>
+        {pages.map((p, i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              className={page === i ? "active" : ""}
+              key={p}
+              disabled={!!busy}
+              onClick={() => {
+                go(i);
+                review(undefined);
+                say("");
+                if (i === 1 && !projects.length) run("catalogue");
+              }}
+            >
+              <Icon />
+              {p}
+            </button>
+          );
+        })}
+        <div className="mt-auto px-2 pt-10">
+          <div className="flex gap-2 items-center text-sm font-semibold">
+            <Compass className="text-orange-300" />
+            WoW Forever {game?.version}
+          </div>
+          <p className="ml-7">
+            Interface {iface}
+            {game && !game.detected && " · not detected"}
+          </p>
+        </div>
+      </aside>
+      <main className="flex-1 min-w-0 px-8 py-9">
+        <header className="flex items-center justify-between mb-7">
+          <h1>{pages[page]}</h1>
+          {page === 0 && (
+            <div className="flex gap-2">
+              <button
+                disabled={!!busy || !library.path}
+                onClick={() => run("check", official ? "official" : "public")}
+              >
+                <RefreshCw className={busy === "check" ? "animate-spin" : ""} />
+                Check for updates
+              </button>
+              <button
+                disabled={!!busy || !all.length}
+                className="primary"
+                onClick={() => install(all)}
+              >
+                <ArrowDownToLine />
+                Update all {all.length || ""}
+              </button>
+            </div>
+          )}
+        </header>
+        {(busy || message) && (
+          <div role="status" className="panel p-4 mb-4 break-words">
+            {busy
+              ? (
+                  {
+                    catalogue: "Loading Forever projects…",
+                    preview: "Checking release, folders and dependencies…",
+                    install: "Verifying and installing addon…",
+                    check: "Checking CurseForge and validating downloads…",
+                    update: "Verifying and applying updates…",
+                    restore: "Restoring backup…",
+                  } as Record<string, string>
+                )[busy] || "Working…"
+              : message}
+          </div>
+        )}
+        {!page && (
+          <>
+            <div className="grid grid-cols-3 gap-3 mb-7">
+              {["Installed", "Updates", "Backups"].map((label, i) => (
+                <div className="panel px-5 py-4" key={label}>
+                  <small>{label}</small>
+                  <div className="text-3xl font-semibold mt-1">
+                    {
+                      [
+                        library.addons.length,
+                        check ? all.length : "—",
+                        library.history.length,
+                      ][i]
+                    }
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-between items-center mb-4">
+              <label className="flex items-center gap-2">
+                <Search />
+                <input
+                  placeholder="Filter addons"
+                  value={filter}
+                  onChange={(e) => search(e.target.value)}
+                />
+              </label>
+              <button disabled={!!busy} onClick={() => run("scan")}>
+                <HardDrive />
+                Rescan
+              </button>
+            </div>
+            <section className="panel overflow-hidden">
+              <div className="row heading">
+                {["Addon", "Installed", "Release", "Status"].map((v) => (
+                  <small key={v}>{v}</small>
+                ))}
+              </div>
+              {library.addons
+                .filter((a) =>
+                  a.name.toLowerCase().includes(filter.toLowerCase()),
+                )
+                .map((a) => {
+                  const n = a.name,
+                    f = results[n],
+                    Icon =
+                      n === "Questie"
+                        ? ScrollText
+                        : n === "GatherMate2"
+                          ? Map
+                          : Database;
+                  // Questie's requested contract and QuestieDB's provided one
+                  // can differ and still be compatible, so pair them whenever
+                  // both have updates and either contract changes.
+                  const pair = ["Questie", "QuestieDB"];
+                  const paired =
+                    pair.includes(n) &&
+                    pair.every((x) => results[x]?.newer) &&
+                    pair.some(
+                      (x) =>
+                        results[x].contract !==
+                        library.addons.find((b) => b.name === x)?.contract,
+                    );
+                  return (
+                    <article key={n}>
+                      <div className="row">
+                        <button
+                          className="name"
+                          onClick={() => expand(open === n ? "" : n)}
+                        >
+                          <span
+                            className={
+                              n.startsWith("Quest") ? "purple" : "green"
+                            }
+                          >
+                            <Icon />
+                          </span>
+                          {n.replace("_", " ")}
+                          <ChevronDown />
+                        </button>
+                        <span>{a.version || "Unknown"}</span>
+                        <span>
+                          {f?.version || "—"}
+                          {f?.outdated && (
+                            <small
+                              className="block text-orange-300"
+                              title="No release targets your client yet. This one was built for an earlier Forever patch."
+                            >
+                              Out of date
+                            </small>
+                          )}
+                        </span>
+                        {f?.newer ? (
+                          <button
+                            className="primary"
+                            disabled={!!busy}
+                            onClick={() =>
+                              install(
+                                paired
+                                  ? all.filter((x) =>
+                                      ["Questie", "QuestieDB"].includes(x),
+                                    )
+                                  : [n],
+                              )
+                            }
+                          >
+                            {paired ? "Update pair" : "Update"}
+                          </button>
+                        ) : (
+                          <button
+                            className={"status " + (f?.version ? "ok" : "")}
+                            onClick={() => expand(n)}
+                          >
+                            {!a.project
+                              ? "Unmapped"
+                              : f?.error
+                                ? "Review"
+                                : f?.version
+                                  ? "Current"
+                                  : a.compatible
+                                    ? "Not checked"
+                                    : "Check TOC"}
+                          </button>
+                        )}
+                      </div>
+                      {(open === n || f?.error) && (
+                        <div className="details">
+                          <p>
+                            {a.toc} ·{" "}
+                            {a.outdated
+                              ? "Out of date · declares an earlier Forever interface"
+                              : a.compatible
+                                ? "Supports " + iface
+                                : "Unsupported interface"}{" "}
+                            {a.camelot !== null &&
+                              " · Camelot " +
+                                (a.camelot ? iface : "incompatible")}
+                          </p>
+                          <p>
+                            {a.project
+                              ? "CurseForge #" + a.project
+                              : "No verified project ID"}{" "}
+                            {a.contract &&
+                              " · QuestieDB contract " + a.contract}{" "}
+                            {a.requires && " · Requires " + a.requires}
+                          </p>
+                          {a.bundle && (
+                            <p>
+                              Managed release #{a.bundle.file} ·{" "}
+                              {a.bundle.folders.join(", ")}
+                            </p>
+                          )}
+                          {f?.folders && (
+                            <p>Archive contains {f.folders.join(", ")}</p>
+                          )}
+                          {f?.error && (
+                            <p className="text-orange-300">{f.error}</p>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              {!library.addons.length && (
+                <p className="p-6">
+                  No addons detected. Check the installation path in Settings.
+                </p>
+              )}
+            </section>
+            <p className="mt-5 flex items-center gap-2">
+              <ShieldCheck />
+              {official
+                ? check
+                  ? "Verified Forever 1.60.1 · CurseForge type " + check.kind
+                  : "Official CurseForge API · Key required"
+                : "Keyless · CFWidget receives project IDs · CurseForge downloads · Forever 1.60.1"}
+            </p>
+          </>
+        )}
+        {page === 1 && (
+          <Discover
+            projects={projects}
+            plan={plan}
+            installed={new Set(library.addons.map((a) => a.project))}
+            busy={busy}
+            official={official}
+            iface={iface}
+            enabled={!!library.path}
+            run={run}
+            clear={() => review(undefined)}
+          />
+        )}
+        {page === 2 && (
+          <>
+            <p className="mb-5">
+              Restoring a backup saves the current folders for undo.
+            </p>
+            {!library.history.length && (
+              <div className="panel p-6">
+                Your first update will create a backup here.
+              </div>
+            )}
+            {library.history.map((b) => (
+              <section
+                className="panel p-5 mb-3 flex justify-between items-center"
+                key={b.id}
+              >
+                <div>
+                  {new Date(+b.id).toLocaleString()}
+                  <p>
+                    {b.addons
+                      .map(
+                        (a) =>
+                          a.name +
+                          " " +
+                          a.version +
+                          (a.bundle
+                            ? " (" + a.bundle.folders.length + " folders)"
+                            : ""),
+                      )
+                      .join(", ")}
+                  </p>
+                </div>
+                <button
+                  disabled={!!busy}
+                  onClick={() =>
+                    confirm("Close WoW first. Restore these folders?") &&
+                    run("restore", b.id)
+                  }
+                >
+                  <RotateCcw />
+                  Restore
+                </button>
+              </section>
+            ))}
+          </>
+        )}
+        {page === 3 && (
+          <fieldset disabled={!!busy}>
+            <section className="panel p-6 mb-5">
+              <h2>Installation</h2>
+              <p>Choose the _forever_/Interface/AddOns directory.</p>
+              <textarea
+                className="w-full my-4"
+                value={path}
+                rows={3}
+                onChange={(e) => edit(e.target.value)}
+              />
+              <div className="flex gap-3">
+                <button onClick={() => run("path", path)} className="primary">
+                  Save path
+                </button>
+                <button onClick={() => run("detect")}>Auto-detect</button>
+              </div>
+            </section>
+            <section className="panel p-6 mb-5">
+              <h2>Startup</h2>
+              <label className="flex items-center gap-3 mt-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  style={{ width: "auto" }}
+                  checked={autoCheck}
+                  onChange={(e) => {
+                    localStorage.setItem(
+                      "autocheck",
+                      e.target.checked ? "1" : "0",
+                    );
+                    chooseAutoCheck(e.target.checked);
+                  }}
+                />
+                Check for updates when ForeverForge opens
+              </label>
+              <p className="mt-2">
+                Only checks. Nothing is installed until you choose Update.
+              </p>
+            </section>
+            <section className="panel p-6">
+              <h2 className="flex gap-2 items-center">
+                <Lock />
+                Update source
+              </h2>
+              <select
+                aria-label="Update source"
+                className="my-4 bg-zinc-800 p-3 rounded-lg"
+                value={official ? "official" : "public"}
+                onChange={(e) => {
+                  localStorage.setItem("provider", e.target.value);
+                  chooseOfficial(e.target.value === "official");
+                  verified(undefined);
+                  say("");
+                }}
+              >
+                <option value="public">
+                  CFWidget + CurseForge downloads (no key)
+                </option>
+                <option value="official">
+                  Official CurseForge API (key required)
+                </option>
+              </select>
+              <p>
+                Checks download stable archives to verify interface {iface},
+                read from your installed client. When no release targets it yet,
+                the newest one for an earlier Forever patch is offered and
+                marked Out of date. Optional tracing and Retail storage folders
+                are skipped.
+              </p>
+              {!official ? (
+                <p>
+                  CFWidget is a third-party index. It receives project IDs and
+                  may lag behind CurseForge. No wallet access is needed.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Your CurseForge API key is stored by Linux Secret Service.
+                  </p>
+                  <label className="my-4">
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={key}
+                      placeholder="Enter API key"
+                      onChange={(e) => secret(e.target.value)}
+                    />
+                  </label>
+                  <div className="flex gap-3">
+                    <button
+                      disabled={!key.trim()}
+                      className="primary"
+                      onClick={() => run("key", key)}
+                    >
+                      Save key
+                    </button>
+                    <button
+                      onClick={() =>
+                        confirm("Delete stored key?") && run("key", "")
+                      }
+                    >
+                      Remove key
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          </fieldset>
+        )}
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

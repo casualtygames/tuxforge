@@ -1,0 +1,26 @@
+{
+  "productName": "ForeverForge",
+  "identifier": "io.foreverforge.desktop",
+  "version": "0.1.0",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "bun run build",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "bun run dev"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "ForeverForge",
+        "width": 1100,
+        "height": 730,
+        "minWidth": 880,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/forge.png"] }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "foreverforge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "react": "^19",
+    "react-dom": "^19",
+    "lucide-react": "^0.525.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "~5.9.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "vite": "^6",
+    "tailwindcss": "4.1.11",
+    "@tailwindcss/vite": "4.1.11",
+    "prettier": "^3"
+  }
+}
