@@ -20,6 +20,9 @@ pub struct Addon {
     pub outdated: bool,
     pub camelot: Option<bool>,
     pub project: Option<u64>,
+    /// The project comes from a link the user made (a .foreverforge.json
+    /// holding just an ID), not from the TOC or a managed bundle.
+    pub linked: bool,
     pub contract: Option<String>,
     pub requires: String,
 }
@@ -213,6 +216,10 @@ pub fn inspect(base: &Path, name: &str) -> Result<Addon> {
             "Invalid bundle membership"
         )
     }
+    let linked = bundle.is_none()
+        && project.is_some()
+        && expected.is_none()
+        && !f.contains_key("x-curse-project-id");
     let project = bundle.as_ref().map(|b| b.id).or(project);
     Ok(Addon {
         slug: String::new(),
@@ -225,6 +232,7 @@ pub fn inspect(base: &Path, name: &str) -> Result<Addon> {
         outdated: rank < 4 && fit(&f) == game::Fit::Outdated,
         camelot,
         project,
+        linked,
         contract: f
             .get(if name == "Questie" {
                 "x-questiedb-contract"

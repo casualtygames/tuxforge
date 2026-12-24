@@ -367,3 +367,50 @@ fn update_backups_still_restore() -> Result<()> {
     assert_eq!(list[0]["removed"], false);
     Ok(())
 }
+#[test]
+fn links_are_markers_only() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().join("Interface/AddOns");
+    fs::create_dir_all(&base)?;
+    addon(&base, "Loose", "", "1", "16001");
+    addon(&base, "Tagged", "", "1\n## X-Curse-Project-ID: 55", "16001");
+    let loose = inspect(&base, "Loose")?;
+    assert_eq!((loose.project, loose.linked), (None, false));
+    fs::write(base.join("Loose/.foreverforge.json"), "123")?;
+    let loose = inspect(&base, "Loose")?;
+    assert_eq!((loose.project, loose.linked), (Some(123), true));
+    discover::unlink(&base, "Loose")?;
+    assert_eq!(inspect(&base, "Loose")?.project, None);
+    // A TOC's own project ID is not a link and can't be removed.
+    let tagged = inspect(&base, "Tagged")?;
+    assert_eq!((tagged.project, tagged.linked), (Some(55), false));
+    assert!(discover::unlink(&base, "Tagged").is_err());
+    Ok(())
+}
+#[test]
+#[ignore = "requires the live catalogue, CFWidget and CurseForge"]
+fn live_link() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().join("Interface/AddOns");
+    fs::create_dir_all(&base)?;
+    addon(&base, "Leatrix_Maps", "", "1.0.0", "16001");
+    let found = discover::suggest(&json!({"name":"Leatrix_Maps"}))?;
+    println!("{found}");
+    assert!(found
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["id"] == 298842 && s["folderMatch"] == true));
+    // A project without a Leatrix_Maps folder is refused and leaves no link.
+    assert!(discover::link(&base, &json!({"name":"Leatrix_Maps","target":"details"})).is_err());
+    assert_eq!(inspect(&base, "Leatrix_Maps")?.project, None);
+    let plan = discover::link(
+        &base,
+        &json!({"name":"Leatrix_Maps","target":"https://www.curseforge.com/wow/addons/leatrix-maps"}),
+    )?;
+    println!("{plan}");
+    let a = inspect(&base, "Leatrix_Maps")?;
+    assert_eq!((a.project, a.linked), (Some(298842), true));
+    assert_eq!(plan["newer"], true);
+    Ok(())
+}

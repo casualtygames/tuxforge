@@ -25,6 +25,9 @@ struct Project {
     slug: String,
     downloads: u64,
     folder: Option<String>,
+    /// Every folder any release ships, for matching unmapped addons.
+    #[serde(skip)]
+    folders: Vec<String>,
 }
 static CATALOGUE: Mutex<Vec<Project>> = Mutex::new(Vec::new());
 
@@ -37,6 +40,9 @@ fn parse(reader: impl Read) -> Result<Vec<Project>> {
         .filter(|e| e.source == "curse" && e.game_flavours.iter().any(|s| s == "forever_classic"))
         .filter_map(|e| {
             let id = e.id.parse().ok()?;
+            let mut folders: Vec<String> = e.folders.iter().flatten().cloned().collect();
+            folders.sort();
+            folders.dedup();
             let folder = e
                 .folders
                 .into_iter()
@@ -48,6 +54,7 @@ fn parse(reader: impl Read) -> Result<Vec<Project>> {
                 slug: e.slug,
                 downloads: e.download_count,
                 folder,
+                folders,
             })
         })
         .collect();
@@ -81,6 +88,7 @@ pub fn lookup(args: &Value) -> Result<Value> {
                 slug: v["slug"].as_str()?.into(),
                 downloads: v["downloads"].as_u64().unwrap_or(0),
                 folder: None,
+                folders: vec![],
             })
         })
         .collect();
@@ -91,6 +99,88 @@ pub fn lookup(args: &Value) -> Result<Value> {
         }
     }
     Ok(serde_json::to_value(found)?)
+}
+/// Likely CurseForge projects for an unmapped addon folder: catalogue
+/// projects that ship a folder of this name (strongest), then a live lookup
+/// of the folder name. Nothing is linked until the user picks one.
+pub fn suggest(args: &Value) -> Result<Value> {
+    let name = args["name"].as_str().context("Missing addon")?;
+    ensure!(safe(name), "Invalid addon");
+    if CATALOGUE.lock().unwrap().is_empty() {
+        // Best effort: live lookup still works without the catalogue.
+        load().ok();
+    }
+    let mut found: Vec<Value> = CATALOGUE
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.folders.iter().any(|f| f.eq_ignore_ascii_case(name)))
+        .take(4)
+        .map(|p| json!({"id":p.id,"name":p.name,"slug":p.slug,"downloads":p.downloads,"folderMatch":true}))
+        .collect();
+    let live = api::search(name, args["official"] != true).unwrap_or_default();
+    for v in live.into_iter().take(4) {
+        if !found.iter().any(|f| f["id"] == v["id"]) {
+            let mut v = v;
+            v["folderMatch"] = json!(false);
+            found.push(v)
+        }
+    }
+    Ok(json!(found))
+}
+/// The project ID a link target names: a number, or a URL or slug resolved
+/// through the live lookup.
+fn resolve(target: &str, public: bool) -> Result<u64> {
+    let target = target.trim().trim_start_matches('#');
+    if let Ok(id) = target.parse() {
+        return Ok(id);
+    }
+    api::search(target, public)?
+        .first()
+        .and_then(|v| v["id"].as_u64())
+        .context("No CurseForge project with a Forever release found for that link")
+}
+/// Links an unmapped addon to a CurseForge project after checking that the
+/// project's current release contains a compatible folder of the same name.
+/// The ID goes in the folder's .foreverforge.json marker, which updates keep.
+pub fn link(base: &Path, args: &Value) -> Result<Value> {
+    let name = args["name"].as_str().context("Missing addon")?;
+    let public = args["official"] != true;
+    let id = resolve(args["target"].as_str().context("Missing link")?, public)?;
+    let a = inspect(base, name)?;
+    ensure!(
+        a.project.is_none() && a.bundle.is_none(),
+        "{name} is already linked to CurseForge"
+    );
+    let temp = tempfile::tempdir()?;
+    let candidate = Addon {
+        project: Some(id),
+        ..a.clone()
+    };
+    let plan = api::preview(&candidate, temp.path(), public)
+        .with_context(|| format!("CurseForge project #{id} doesn't fit {name}"))?;
+    let _lock = acquire(base)?;
+    // Re-read under the lock in case the folder changed during the download.
+    ensure!(inspect(base, name)? == a, "{name} changed. Try again.");
+    let marker = base.join(name).join(".foreverforge.json");
+    ensure!(
+        marker.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            || marker.symlink_metadata()?.is_file(),
+        "Unexpected .foreverforge.json in {name}"
+    );
+    let tmp = base.join(name).join(".foreverforge.json.tmp");
+    fs::write(&tmp, id.to_string())?;
+    fs::rename(&tmp, &marker)?;
+    Ok(plan)
+}
+/// Removes a link made with `link`. Mappings from the addon's own TOC or
+/// from managed bundles are not links and stay.
+pub fn unlink(base: &Path, name: &str) -> Result<()> {
+    let a = inspect(base, name)?;
+    ensure!(a.linked, "{name} has no CurseForge link to remove");
+    let _lock = acquire(base)?;
+    fs::remove_file(base.join(name).join(".foreverforge.json"))?;
+    Ok(())
 }
 fn check_target(base: &Path, name: &str, id: u64) -> Result<()> {
     ensure!(safe(name), "Invalid folder");

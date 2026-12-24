@@ -28,6 +28,9 @@ fn run(
     if action == "lookup" {
         return discover::lookup(&args);
     }
+    if action == "suggest" {
+        return discover::suggest(&args);
+    }
     if action == "browse" {
         // Opens CurseForge's own site search in the user's browser.
         let query = args.as_str().context("Missing search")?.trim();
@@ -68,6 +71,7 @@ fn run(
     // Read the installed client version before any TOC or release check.
     let game = game::refresh(&base);
     let mut pruned = 0;
+    let mut linked = Value::Null;
     match action {
         "path" | "detect" => {
             let dir = config.parent().unwrap();
@@ -90,6 +94,10 @@ fn run(
                 commit(&base, &source, false)?
             }
         }
+        "link" => {
+            linked = discover::link(&base, &args)?;
+        }
+        "unlink" => discover::unlink(&base, args.as_str().context("Missing addon")?)?,
         "uninstall" => uninstall(&base, args.as_str().context("Missing addon")?)?,
         "delete" => delete_backup(&base, args.as_str().context("Missing backup")?)?,
         "prune" => {
@@ -102,7 +110,7 @@ fn run(
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
-    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned}))
+    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked}))
 }
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})

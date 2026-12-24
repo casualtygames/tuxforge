@@ -1,4 +1,5 @@
 import { Discover, type Plan, type Project } from "./Discover";
+import { LinkPanel } from "./Link";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, Channel } from "@tauri-apps/api/core";
@@ -19,12 +20,14 @@ import {
   Lock,
   RotateCcw,
   Trash2,
+  Unlink,
 } from "lucide-react";
 import "./style.css";
 type Addon = {
   name: string;
   version: string;
   project?: number;
+  linked: boolean;
   toc: string;
   compatible: boolean;
   outdated: boolean;
@@ -157,7 +160,17 @@ function App() {
     work(action);
     if (action !== "install") review(undefined);
     say("");
-    if (!["restore", "update", "delete", "prune", "uninstall"].includes(action))
+    if (
+      ![
+        "restore",
+        "update",
+        "delete",
+        "prune",
+        "uninstall",
+        "link",
+        "unlink",
+      ].includes(action)
+    )
       verified(undefined);
     try {
       // Long operations stream {done, total, name} back over a channel.
@@ -210,7 +223,18 @@ function App() {
         verified(
           Object.keys(left).length ? { ...check, results: left } : undefined,
         );
-      } else if (!["delete", "prune"].includes(action)) verified(undefined);
+      } else if (action === "link") {
+        // The link was verified against this release: show it as checked.
+        const name = (args as { name: string }).name;
+        verified((c) => ({
+          kind: c?.kind ?? null,
+          results: { ...(c?.results ?? {}), [name]: data.linked },
+        }));
+      } else if (action === "unlink" && check) {
+        const { [args as string]: _, ...rest } = check.results;
+        verified({ ...check, results: rest });
+      } else if (!["delete", "prune", "unlink"].includes(action))
+        verified(undefined);
       set(data);
       edit(data.path);
       if (!data.path) go(3);
@@ -230,7 +254,18 @@ function App() {
               args +
               " days.",
           );
-      } else if (action === "uninstall")
+      } else if (action === "link")
+        say(
+          "Linked " +
+            (args as { name: string }).name +
+            " to CurseForge #" +
+            data.linked.id +
+            (data.linked.newer
+              ? ". Update available: " + data.linked.version + "."
+              : ". It's up to date."),
+        );
+      else if (action === "unlink") say("Unlinked " + args + ".");
+      else if (action === "uninstall")
         say("Uninstalled " + args + ". You can reinstall it from Backups.");
       else if (
         action === "restore" &&
@@ -521,7 +556,9 @@ function App() {
                           </p>
                           <p>
                             {a.project
-                              ? "CurseForge #" + a.project
+                              ? "CurseForge #" +
+                                a.project +
+                                (a.linked ? " (linked by you)" : "")
                               : "No verified project ID"}{" "}
                             {a.contract &&
                               " · QuestieDB contract " + a.contract}{" "}
@@ -539,14 +576,34 @@ function App() {
                           {f?.error && (
                             <p className="text-orange-300">{f.error}</p>
                           )}
-                          <button
-                            className="mt-3"
-                            disabled={!!busy}
-                            onClick={() => abandon(a)}
-                          >
-                            <Trash2 />
-                            Uninstall
-                          </button>
+                          {!a.project && (
+                            <LinkPanel
+                              name={n}
+                              official={official}
+                              busy={!!busy}
+                              link={(target) =>
+                                run("link", { name: n, target, official })
+                              }
+                            />
+                          )}
+                          <div className="flex gap-2 mt-3">
+                            {a.linked && (
+                              <button
+                                disabled={!!busy}
+                                onClick={() => run("unlink", n)}
+                              >
+                                <Unlink />
+                                Unlink
+                              </button>
+                            )}
+                            <button
+                              disabled={!!busy}
+                              onClick={() => abandon(a)}
+                            >
+                              <Trash2 />
+                              Uninstall
+                            </button>
+                          </div>
                         </div>
                       )}
                     </article>
