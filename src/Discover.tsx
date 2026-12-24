@@ -5,7 +5,7 @@ import {
   RefreshCw,
   ArrowDownToLine,
   ShieldCheck,
-  ExternalLink,
+  Globe,
 } from "lucide-react";
 export type Project = {
   id: number;
@@ -53,7 +53,25 @@ export function Discover({
     [limit, more] = useState(20),
     [single, only] = useState(false),
     [live, found] = useState<{ query: string; projects: Project[] }>(),
-    [searching, wait] = useState(false);
+    [searching, wait] = useState(false),
+    [browsing, setBrowsing] = useState(false);
+  /** Opens CurseForge in a ForeverForge window. Each addon page the user
+   * opens there becomes the query here, which looks it up for Review. */
+  function browse(q: string) {
+    const pages = new Channel<{ url: string }>();
+    pages.onmessage = (m) => {
+      edit(m.url);
+      more(20);
+    };
+    setBrowsing(true);
+    invoke("execute", {
+      action: "cfbrowser",
+      args: { query: q },
+      progress: pages,
+    })
+      .catch(() => {})
+      .finally(() => setBrowsing(false));
+  }
   const trimmed = query.trim();
   // The instawow catalogue stops at 10,000 CurseForge projects, so popular
   // addons can be missing. Ask CurseForge directly once typing pauses.
@@ -112,6 +130,14 @@ export function Discover({
             }}
           />
         </label>
+        <button
+          onClick={() =>
+            browse(trimmed.includes("curseforge.com/") ? "" : trimmed)
+          }
+        >
+          <Globe />
+          Browse CurseForge
+        </button>
         <button disabled={!!busy} onClick={() => run("catalogue")}>
           <RefreshCw />
           Refresh
@@ -246,23 +272,20 @@ export function Discover({
           </p>
         )}
       </section>
+      {browsing && (
+        <p className="mt-4">
+          Browsing CurseForge in another window. Open an addon's page to pick
+          it; downloads there are blocked, so install from here.
+        </p>
+      )}
       {trimmed && !trimmed.includes("curseforge.com/") && (
         <div className="flex items-center justify-between gap-4 mt-4">
           <p>
-            Not listed? Search CurseForge in your browser, then paste the
-            addon's page URL here.
+            Not listed? Search CurseForge in a ForeverForge window. Open an
+            addon's page there and it shows up here, ready to review.
           </p>
-          <button
-            className="shrink-0"
-            onClick={() =>
-              invoke("execute", {
-                action: "browse",
-                args: trimmed,
-                progress: new Channel(),
-              }).catch(() => {})
-            }
-          >
-            <ExternalLink />
+          <button className="shrink-0" onClick={() => browse(trimmed)}>
+            <Globe />
             Search on CurseForge
           </button>
         </div>

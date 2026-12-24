@@ -6,6 +6,7 @@ developers.
 
 ## Unreleased
 
+- Browse CurseForge without leaving ForeverForge: Discover opens CurseForge in its own window, and any addon page you open there is ready to review and install.
 - See what's new before updating an addon: when a release includes a changelog, it appears under the update and in Discover's Review.
 - Back up and restore your saved settings (the WTF folder: UI layouts, keybindings and addon settings) from the Backups page. Restoring backs up your current settings first, so it can be undone.
 - Export your addon list to a file, and import one to install everything on it, for a new PC or to share a setup. Each addon is checked before anything is installed.
