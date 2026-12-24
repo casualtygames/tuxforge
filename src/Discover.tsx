@@ -24,6 +24,7 @@ export type Plan = {
   errors: string[];
   file: number;
   outdated?: boolean;
+  changelog?: string;
 };
 type Props = {
   projects: Project[];
@@ -172,6 +173,16 @@ export function Discover({
               </p>
             ))}
           </div>
+          {plan.changelog && (
+            <details className="mb-2">
+              <summary className="cursor-pointer text-zinc-200">
+                Changelog
+              </summary>
+              <p className="mt-2 whitespace-pre-wrap max-h-72 overflow-auto">
+                {plan.changelog}
+              </p>
+            </details>
+          )}
           {plan.outdated && (
             <p className="text-orange-300">
               Out of date: no release targets interface {iface} yet. This one

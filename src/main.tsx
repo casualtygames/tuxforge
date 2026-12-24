@@ -129,6 +129,7 @@ type FileInfo = {
   file: number;
   newer: boolean;
   outdated?: boolean;
+  changelog?: string;
   folders: string[];
   error?: string;
 };
@@ -728,6 +729,16 @@ function App() {
                           )}
                           {f?.folders && (
                             <p>Archive contains {f.folders.join(", ")}</p>
+                          )}
+                          {f?.newer && f.changelog && (
+                            <details className="mt-2">
+                              <summary className="cursor-pointer text-zinc-200">
+                                What's new in {f.version}
+                              </summary>
+                              <p className="mt-2 whitespace-pre-wrap max-h-72 overflow-auto">
+                                {f.changelog}
+                              </p>
+                            </details>
                           )}
                           {f?.error && (
                             <p className="text-orange-300">{f.error}</p>

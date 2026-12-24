@@ -504,6 +504,30 @@ pub fn preview(addon: &Addon, dest: &Path, public: bool) -> Result<Value> {
     Provider::connect(public)?.candidate(addon, dest)
 }
 
+/// The start of a changelog shipped at the top of an addon folder, such as
+/// CHANGELOG.md from the common packager, as plain text.
+pub(super) fn changelog(dir: &Path) -> Option<String> {
+    const NAMES: [&str; 6] = ["changelog", "changes", "whatsnew", "whats_new", "release_notes", "releasenotes"];
+    let mut found: Vec<PathBuf> = dir
+        .read_dir()
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+            let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
+            NAMES.contains(&stem.replace(['-', ' '], "_").as_str())
+                && matches!(ext, "" | "md" | "txt")
+                && p.symlink_metadata().is_ok_and(|m| m.is_file())
+        })
+        .collect();
+    found.sort();
+    let mut bytes = vec![];
+    fs::File::open(found.first()?).ok()?.take(8 << 10).read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes).replace('\r', "");
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
 // All archives are inspected in isolation. Only selected roots enter staging.
 pub(super) fn inspect_release(
     bytes: &[u8],
@@ -579,6 +603,7 @@ pub(super) fn inspect_release(
     let primary = compatible
         .get(&owner)
         .with_context(|| format!("Missing compatible {owner} folder"))?;
+    let notes = changelog(&raw.path().join(&owner));
     let mut required = std::collections::BTreeSet::from([owner.clone()]);
     loop {
         let before = required.len();
@@ -660,6 +685,20 @@ pub(super) fn inspect_release(
         primary.version.clone()
     };
     Ok(
-        json!({"id":id,"file":file,"version":version,"folder":owner,"folders":folders,"modules":modules,"skipped":skipped,"newer":newer,"hash":hash,"contract":primary.contract,"public":public,"outdated":outdated || primary.outdated}),
+        json!({"id":id,"file":file,"version":version,"folder":owner,"folders":folders,"modules":modules,"skipped":skipped,"newer":newer,"hash":hash,"contract":primary.contract,"public":public,"outdated":outdated || primary.outdated,"changelog":notes}),
     )
+}
+#[test]
+fn finds_changelogs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    assert_eq!(changelog(d), None);
+    fs::write(d.join("Addon.toc"), "## Interface: 16001").unwrap();
+    fs::write(d.join("README.md"), "readme").unwrap();
+    assert_eq!(changelog(d), None);
+    fs::write(d.join("CHANGELOG.md"), "# v2\r\n- Fixed things\r\n").unwrap();
+    assert_eq!(changelog(d).as_deref(), Some("# v2\n- Fixed things"));
+    // Long changelogs are cut to the newest part at the top.
+    fs::write(d.join("CHANGELOG.md"), "x".repeat(20_000)).unwrap();
+    assert_eq!(changelog(d).unwrap().len(), 8 << 10);
 }
