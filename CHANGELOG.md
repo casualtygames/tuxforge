@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.3.0
+
 - Closing the window now minimizes ForeverForge to the system tray. Use the tray icon's menu to show it again or quit. Choose "Quit ForeverForge" under Settings → Closing the window to have closing quit instead.
 - Play button: opens Battle.net on WoW Forever, ready to press Play, starting Battle.net through Steam first if it isn't running. (Battle.net doesn't let other apps press Play for you.)
 - New Characters page: every character's level, XP and rested XP, gold, zone, professions, item level, time played and when you last played, with your gold and time played added up across all of them. The ForeverForge addon records this when you log out or /reload.
