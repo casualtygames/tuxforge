@@ -51,7 +51,26 @@ Icy Veins doesn't let apps read its guide pages, but its *Open in Calculator* li
 
 **Follow builds in game** (Talents page) writes a ForeverForge addon to the AddOns folder. `Build.lua` holds the builds it may follow (`plans`, by build id), which build each class's Primary and Secondary talents follow (`classes`), and characters' own choices (`characters`, keyed `Name-Realm`). The addon picks the plan for the active spec (`C_SpecializationInfo.GetActiveSpecGroup`): the character's own choice first, then its class's. On login and logout it saves the character's name, realm, class, level, active spec and each spec's applied ranks (`GetCombatConfigIDForSpecGroup`, `activeRank`) in its SavedVariables. The app reads `_forever_/WTF/Account/*/SavedVariables/ForeverForge.lua` read-only with a parser that accepts only literals and tables, and shows each character's progress through its build. In game it reads the character's talents through `C_ClassTalents.GetActiveConfigID` and `C_Traits.GetNodeInfo` (the app's talent IDs are TraitNode IDs). It then shows the next points in the plan, how many points are unspent, and any points spent outside the plan. With the talent window open (`PlayerSpellsFrame.TalentsFrame`, loaded on demand from Blizzard_PlayerSpells), the next planned talent glows. The addon finds its button with `GetTalentButtonByNodeID` and follows the window's `TalentFrameBase.ButtonsUpdated` and `ConfigUpdated` events. While the window is open, the addon counts points from the window's own copy of your talents (`GetConfigID`, ranks from `currentRank`), so clicks you haven't applied yet count too. The glow is the addon's own frame laid over the button; Blizzard's frames aren't changed. It never learns or changes talents. The app rewrites `Build.lua` when builds change (type `/reload` in game to load it) and removes the folder when the toggle is turned off. It only touches a `ForeverForge` folder that holds its own `.foreverforge-managed` marker, and it hides that folder from the addon list. The panel only appears while there's a talent point to spend. In game: `/ff` (or `/foreverforge`) or the minimap button turns it on or off, `/ff lock`, `/ff unlock`, `/ff reset`, `/ff minimap`, and a draggable minimap button.
 
+The addon also saves, for the **Characters** page: race, guild, gold (`GetMoney`), XP and rested XP (`UnitXP`, `UnitXPMax`, `GetXPExhaustion`), zone, whether the character is resting, equipped item level, professions (`GetProfessions`, or the skill list where that doesn't exist) and time played. Time played is asked for once per session with `RequestTimePlayed`; the chat lines `/played` would print are held back while the answer comes in, and put back straight after.
+
 Apart from that addon, ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
+
+## Play
+
+The Play button opens Battle.net on WoW Forever, ready to press Play. Battle.net runs in a Steam Proton prefix as a non-Steam shortcut. It accepts `--exec="launch_uid wowf"` (`wowf` is WoW Forever's install uid; `launch <id>` only selects a game family): a second `Battle.net.exe` started in the same prefix passes it to the open one, which selects WoW Forever and brings its window up. Battle.net doesn't start the game itself that way. It only launches games from links carrying a token, account ID and timestamp issued by Blizzard's site, so the last click stays in Battle.net. ForeverForge finds how Steam started the open Battle.net (its Steam Linux Runtime entry point and Proton, from `/proc`) and runs Battle.net.exe the same way with Proton's `run` verb and Steam's `STEAM_COMPAT_*` environment. If Battle.net isn't running, it opens the shortcut with `steam://rungameid/<id>`, waits until Battle.net's log (`AppData/Local/Battle.net/Logs`) shows the account signed in, for up to five minutes, then selects WoW Forever. The prefix comes from the game folder's path (`compatdata/<shortcut id>/pfx/drive_c`).
+
+## Tray
+
+By default, closing the window hides it and ForeverForge stays in the system tray (Tauri's tray icon, through libayatana-appindicator). The tray menu has Show ForeverForge and Quit. Settings → Closing the window switches to quitting on close; the choice is kept in `tray.json` in the app's config folder. If no tray can be created, closing always quits.
+
+## Addon health
+
+My addons lists problems that stop WoW loading what's installed, found by reading only:
+- A folder WoW skips because no TOC matches its name (`Name.toc`, or `Name_<flavor>.toc`/`Name-<flavor>.toc`, letter case ignored). If its TOCs name one other addon, the folder needs that name; if the addons are one level down (`Foo-main/Foo/Foo.toc`), they need to move up. **Fix** renames the folder, or moves the whole folder into a backup under `Interface/.foreverforge` and the addons inside it up into AddOns, refusing if a folder of that name already exists. A folder with no TOC at all is only reported.
+- Addons disabled on every character, from each character's `WTF/Account/*/<realm>/<character>/AddOns.txt`.
+- Out-of-date addons while "Load out of date AddOns" is off (the `checkAddonVersion` setting isn't 0 in `Config.wtf` or the account's `config-cache.wtf`).
+
+Missing dependencies and out-of-date TOCs are also flagged on the addon list itself.
 
 ## Saved settings (WTF)
 

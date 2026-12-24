@@ -14,7 +14,9 @@ mod api;
 mod archive;
 mod discover;
 mod game;
+mod health;
 mod ingame;
+mod launch;
 mod local;
 mod savedvars;
 mod blp;
@@ -23,6 +25,7 @@ mod casc;
 mod selfupdate;
 mod spelltext;
 mod talents;
+mod tray;
 mod window;
 mod wtf;
 use archive::*;
@@ -163,6 +166,8 @@ fn run(
         "ingame_remove" => return ingame::remove(&base),
         "ingame_status" => return Ok(json!(ingame::installed(&base))),
         "ingame_characters" => return ingame::characters(&base),
+        "play" => return launch::play(&base),
+        "health_fix" => health::fix(&base, args.as_str().context("Missing folder")?)?,
         "export" => return addonlist::export(&base),
         "import_preview" => return addonlist::preview(&base, &args, progress),
         "dependencies" => return addonlist::dependencies(&base, &args, progress),
@@ -179,7 +184,9 @@ fn run(
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
-    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported,"settings":wtf::list(&base)?,"folders":folders(&base)?,"channels":api::channels(&base).into_iter().map(|(id, c)| (id.to_string(), c.name())).collect::<BTreeMap<_, _>>()}))
+    let addons = scan(&base)?;
+    let health = health::check(&base, &addons);
+    Ok(json!({"path":base,"addons":addons,"health":health,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported,"settings":wtf::list(&base)?,"folders":folders(&base)?,"channels":api::channels(&base).into_iter().map(|(id, c)| (id.to_string(), c.name())).collect::<BTreeMap<_, _>>()}))
 }
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})
@@ -235,6 +242,13 @@ async fn execute(
     // Long operations report {done, total, name} here; others ignore it.
     progress: tauri::ipc::Channel<Value>,
 ) -> Result<Value, String> {
+    if action == "tray" {
+        // Read, or with a boolean set, whether closing goes to the tray.
+        return match args.as_bool() {
+            Some(on) => tray::set(&app, on).map_err(|e| format!("{e:#}")),
+            None => Ok(tray::get()),
+        };
+    }
     if action == "restart" {
         // Starts the binary now on disk, such as one selfupdate installed.
         app.restart();
@@ -276,6 +290,7 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 window::restore(&w);
             }
+            tray::setup(app.handle());
             Ok(())
         })
         .on_window_event(|w, event| {
@@ -288,6 +303,13 @@ fn main() {
                 )
             {
                 window::save(w);
+            }
+            // Closing hides the window to the tray when that's chosen.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if w.label() == "main" && tray::close_to_tray() {
+                    api.prevent_close();
+                    let _ = w.hide();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![execute])

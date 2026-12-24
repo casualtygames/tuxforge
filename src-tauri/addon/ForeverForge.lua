@@ -182,6 +182,62 @@ end
 -- Notes this character's level and talents in the addon's saved settings,
 -- which the game writes on logout and /reload. The app reads them to show
 -- your characters and how far each is through its build.
+-- Calls a game function if it exists, returning nothing if it fails.
+local function finish(ok, ...)
+  if ok then return ... end
+end
+local function try(f, ...)
+  if type(f) ~= "function" then return end
+  return finish(pcall(f, ...))
+end
+
+-- Professions and their skill levels.
+local function professions()
+  local list = {}
+  if GetProfessions and GetProfessionInfo then
+    local ids = { try(GetProfessions) }
+    for i = 1, 6 do
+      if ids[i] then
+        local name, _, level, max = try(GetProfessionInfo, ids[i])
+        if name then list[#list + 1] = { name = name, level = level, max = max } end
+      end
+    end
+  elseif GetNumSkillLines and GetSkillLineInfo then
+    local section
+    for i = 1, (try(GetNumSkillLines) or 0) do
+      local name, header, _, level, _, _, max = try(GetSkillLineInfo, i)
+      if header then
+        section = name
+      elseif name and (section == PROFESSIONS_PROFESSIONS or section == "Professions"
+          or section == "Secondary Skills" or section == SECONDARY_SKILLS) then
+        list[#list + 1] = { name = name, level = level, max = max }
+      end
+    end
+  end
+  return list
+end
+
+-- Time played, asked for once a session without the chat lines /played
+-- prints.
+local playedTotal, playedLevel, quieted
+local function quietPlayed(on)
+  if on and not quieted then
+    quieted = {}
+    if type(ChatFrame_DisplayTimePlayed) == "function" then
+      quieted.global = ChatFrame_DisplayTimePlayed
+      ChatFrame_DisplayTimePlayed = function() end
+    end
+    if ChatFrameUtil and type(ChatFrameUtil.DisplayTimePlayed) == "function" then
+      quieted.util = ChatFrameUtil.DisplayTimePlayed
+      ChatFrameUtil.DisplayTimePlayed = function() end
+    end
+  elseif not on and quieted then
+    if quieted.global then ChatFrame_DisplayTimePlayed = quieted.global end
+    if quieted.util then ChatFrameUtil.DisplayTimePlayed = quieted.util end
+    quieted = nil
+  end
+end
+
 local function saveCharacter()
   if not (C_Traits and C_ClassTalents) then return end
   local key = characterKey()
@@ -198,14 +254,29 @@ local function saveCharacter()
     if ok and config then specs[group] = appliedRanks(config) end
   end
   ForeverForgeDB.characters = ForeverForgeDB.characters or {}
+  local old = ForeverForgeDB.characters[key] or {}
+  local _, ilvl = try(GetAverageItemLevel)
   ForeverForgeDB.characters[key] = {
     name = UnitName("player"),
     realm = GetRealmName and GetRealmName() or "",
     classID = classID,
     className = className,
+    race = (try(UnitRace, "player")),
+    guild = (try(GetGuildInfo, "player")),
     level = UnitLevel("player"),
     spec = activeSpec(),
     specs = specs,
+    money = (try(GetMoney)),
+    xp = (try(UnitXP, "player")),
+    xpMax = (try(UnitXPMax, "player")),
+    rested = (try(GetXPExhaustion)),
+    resting = (try(IsResting)) and true or false,
+    zone = (try(GetRealZoneText)),
+    subzone = (try(GetSubZoneText)),
+    itemLevel = type(ilvl) == "number" and math.floor(ilvl + 0.5) or old.itemLevel,
+    professions = professions(),
+    played = playedTotal or old.played,
+    playedLevel = playedLevel or old.playedLevel,
     time = time(),
   }
 end
@@ -390,7 +461,16 @@ for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "TRAIT_NO
 end
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGOUT")
-frame:SetScript("OnEvent", function(_, event, name)
+pcall(frame.RegisterEvent, frame, "TIME_PLAYED_MSG")
+local askedPlayed
+frame:SetScript("OnEvent", function(_, event, name, extra)
+  if event == "TIME_PLAYED_MSG" then
+    playedTotal, playedLevel = name, extra
+    -- Every chat frame gets this event too; put /played back after them.
+    if C_Timer then C_Timer.After(1, function() quietPlayed(false) end) else quietPlayed(false) end
+    pcall(saveCharacter)
+    return
+  end
   if event == "ADDON_LOADED" then
     if name == "Blizzard_PlayerSpells" then hookTalents() end
     return
@@ -402,7 +482,16 @@ frame:SetScript("OnEvent", function(_, event, name)
   if event == "PLAYER_ENTERING_WORLD" then
     hookTalents()
     place()
-    C_Timer.After(3, function() pcall(saveCharacter) end)
+    C_Timer.After(3, function()
+      pcall(saveCharacter)
+      if not askedPlayed and RequestTimePlayed then
+        askedPlayed = true
+        quietPlayed(true)
+        pcall(RequestTimePlayed)
+        -- If no answer comes, /played prints again.
+        C_Timer.After(10, function() quietPlayed(false) end)
+      end
+    end)
   end
   schedule()
 end)

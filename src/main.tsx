@@ -2,6 +2,7 @@ import { Discover, type Plan, type Project } from "./Discover";
 import { LinkPanel } from "./Link";
 import { AddonListTools, type Missing } from "./AddonList";
 import { Talents } from "./Talents";
+import { Characters } from "./Characters";
 import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -28,6 +29,9 @@ import {
   PinOff,
   SkipForward,
   Sparkles,
+  Users,
+  Play,
+  Stethoscope,
 } from "lucide-react";
 import "./style.css";
 type Addon = {
@@ -134,7 +138,52 @@ type Library = {
   folders?: string[];
   channels?: Record<string, string>;
   game?: Game;
+  health?: Health[];
 };
+/** A problem that keeps WoW from loading installed addons. */
+type Health =
+  | { kind: "misnamed"; folder: string; target: string; fixable: boolean }
+  | { kind: "nested"; folder: string; inner: string[]; fixable: boolean }
+  | { kind: "broken"; folder: string }
+  | { kind: "disabled"; addons: string[]; characters: number }
+  | { kind: "outOfDateOff"; addons: string[] };
+function names(list: string[]) {
+  return list.length <= 3
+    ? list.join(", ")
+    : list.slice(0, 3).join(", ") + " and " + (list.length - 3) + " more";
+}
+function healthText(h: Health): [string, string] {
+  switch (h.kind) {
+    case "misnamed":
+      return [
+        `${h.folder} won't load`,
+        h.fixable
+          ? `Its addon is ${h.target}, so the folder must be called ${h.target}.`
+          : `Its addon is ${h.target}, but a ${h.target} folder is already installed. Remove one of them.`,
+      ];
+    case "nested":
+      return [
+        `${h.folder} won't load`,
+        `The addon is one folder too deep: ${h.inner.join(", ")} must sit directly in AddOns.` +
+          (h.fixable ? "" : " A folder with that name is already installed."),
+      ];
+    case "broken":
+      return [
+        `${h.folder} won't load`,
+        "It has no addon (.toc) file WoW can find. It may be an incomplete download or a leftover folder.",
+      ];
+    case "disabled":
+      return [
+        `${names(h.addons)} ${h.addons.length === 1 ? "is" : "are"} turned off`,
+        `Disabled on all ${h.characters} of your characters. Turn ${h.addons.length === 1 ? "it" : "them"} on with the AddOns button on the character screen.`,
+      ];
+    case "outOfDateOff":
+      return [
+        `${names(h.addons)} ${h.addons.length === 1 ? "isn't" : "aren't"} loading`,
+        `${h.addons.length === 1 ? "It's" : "They're"} made for an older game version and "Load out of date AddOns" is off. Tick it on the AddOns screen, or update ${h.addons.length === 1 ? "it" : "them"}.`,
+      ];
+  }
+}
 type FileInfo = {
   contract?: string;
   version: string;
@@ -222,10 +271,17 @@ function summarize(c: Check) {
     );
   return parts.join(" · ") + ".";
 }
-const pages = ["My addons", "Discover", "Backups", "Settings", "Talents"];
-const icons = [Boxes, Search, History, Settings, Sparkles];
+const pages = [
+  "My addons",
+  "Discover",
+  "Backups",
+  "Settings",
+  "Talents",
+  "Characters",
+];
+const icons = [Boxes, Search, History, Settings, Sparkles, Users];
 // Sidebar order; page numbers stay stable.
-const sidebar = [0, 1, 4, 2, 3];
+const sidebar = [0, 1, 4, 5, 2, 3];
 function App() {
   const [projects, list] = useState<Project[]>([]),
     [plan, review] = useState<Plan>();
@@ -274,6 +330,50 @@ function App() {
     keepHolds(next);
   }
   const appUpdate = useAppUpdate();
+  const [launching, setLaunching] = useState(false);
+  // Whether closing the window hides it to the tray, and if a tray exists.
+  const [tray, setTray] = useState<{
+    closeToTray: boolean;
+    available: boolean;
+  }>();
+  useEffect(() => {
+    invoke<typeof tray>("execute", {
+      action: "tray",
+      args: null,
+      progress: new Channel(),
+    })
+      .then(setTray)
+      .catch(() => {});
+  }, []);
+  function chooseTray(on: boolean) {
+    invoke<typeof tray>("execute", {
+      action: "tray",
+      args: on,
+      progress: new Channel(),
+    })
+      .then(setTray)
+      .catch((e) => say(String(e)));
+  }
+  async function play() {
+    setLaunching(true);
+    say("");
+    try {
+      const how = await invoke<string>("execute", {
+        action: "play",
+        args: null,
+        progress: new Channel(),
+      });
+      say(
+        how === "starting"
+          ? "Starting Battle.net. Once it's signed in, it opens on WoW Forever: press Play there."
+          : "Battle.net is open on WoW Forever: press Play there.",
+      );
+    } catch (e) {
+      say(String(e));
+    }
+    // Battle.net takes a moment; don't start it twice.
+    setTimeout(() => setLaunching(false), 8000);
+  }
   const results = check ? applyHolds(check, holds).results : {};
   // Required folders that aren't installed, ignoring the game's own.
   const present = new Set(
@@ -467,6 +567,8 @@ function App() {
         );
       } else if (action === "uninstall")
         say("Uninstalled " + args + ". You can reinstall it from Backups.");
+      else if (action === "health_fix")
+        say("Fixed " + args + ". Restart WoW or /reload to load it.");
       else if (
         action === "restore" &&
         library.history.find((b) => b.id === args)?.removed
@@ -551,6 +653,17 @@ function App() {
           );
         })}
         <div className="mt-auto px-2 pt-10">
+          {library.path && (
+            <button
+              className="play mb-4"
+              disabled={launching}
+              onClick={play}
+              title="Opens Battle.net on WoW Forever, ready to press Play"
+            >
+              <Play />
+              {launching ? "Starting…" : "Play"}
+            </button>
+          )}
           <div className="flex gap-2 items-center text-sm font-semibold">
             <Compass className="text-orange-300" />
             WoW Forever {game?.version}
@@ -673,6 +786,38 @@ function App() {
                 </div>
               ))}
             </div>
+            {!!library.health?.length && (
+              <section className="panel health p-4 mb-4">
+                <div className="name text-orange-300 mb-2">
+                  <Stethoscope />
+                  {library.health.length === 1
+                    ? "1 problem with your addons"
+                    : library.health.length + " problems with your addons"}
+                </div>
+                <ul>
+                  {library.health.map((h, i) => {
+                    const [title, detail] = healthText(h);
+                    return (
+                      <li key={i}>
+                        <div className="min-w-0">
+                          <div className="text-zinc-200">{title}</div>
+                          <p>{detail}</p>
+                        </div>
+                        {(h.kind === "misnamed" || h.kind === "nested") &&
+                          h.fixable && (
+                            <button
+                              disabled={!!busy}
+                              onClick={() => run("health_fix", h.folder)}
+                            >
+                              Fix
+                            </button>
+                          )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
             {(() => {
               const failed = Object.entries(results).filter(([, f]) => f.error);
               if (!failed.length) return null;
@@ -1038,6 +1183,7 @@ function App() {
           </>
         )}
         {page === 4 && <Talents enabled={!!library.path} />}
+        {page === 5 && <Characters enabled={!!library.path} />}
         {page === 1 && (
           <Discover
             projects={projects}
@@ -1232,6 +1378,38 @@ function App() {
                 </button>
                 <button onClick={() => run("detect")}>Auto-detect</button>
               </div>
+            </section>
+            <section className="panel p-6 mb-5">
+              <h2>Closing the window</h2>
+              {(
+                [
+                  [true, "Minimize to the tray"],
+                  [false, "Quit ForeverForge"],
+                ] as const
+              ).map(([on, label]) => (
+                <label
+                  key={label}
+                  className="flex items-center gap-3 mt-3 cursor-pointer"
+                >
+                  <input
+                    type="radio"
+                    name="close"
+                    style={{ width: "auto" }}
+                    disabled={!tray?.available}
+                    checked={
+                      !!tray &&
+                      (tray.available ? tray.closeToTray : false) === on
+                    }
+                    onChange={() => chooseTray(on)}
+                  />
+                  {label}
+                </label>
+              ))}
+              <p className="mt-2">
+                {tray && !tray.available
+                  ? "Your desktop has no system tray, so closing the window quits ForeverForge."
+                  : "In the tray, ForeverForge keeps running: use its tray icon's menu to show the window again or quit."}
+              </p>
             </section>
             <section className="panel p-6 mb-5">
               <h2>Startup</h2>

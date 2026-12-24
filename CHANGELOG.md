@@ -6,6 +6,11 @@ developers.
 
 ## Unreleased
 
+- Closing the window now minimizes ForeverForge to the system tray. Use the tray icon's menu to show it again or quit. Choose "Quit ForeverForge" under Settings → Closing the window to have closing quit instead.
+- Play button: opens Battle.net on WoW Forever, ready to press Play, starting Battle.net through Steam first if it isn't running. (Battle.net doesn't let other apps press Play for you.)
+- New Characters page: every character's level, XP and rested XP, gold, zone, professions, item level, time played and when you last played, with your gold and time played added up across all of them. The ForeverForge addon records this when you log out or /reload.
+- Addon health check on My addons: finds addons WoW won't load and says why. That covers folders unpacked one level too deep or under the wrong name (fixed in one click, with leftovers kept in a backup), folders with no addon in them, addons turned off on every character, and out-of-date addons while "Load out of date AddOns" is off.
+
 ## 1.2.0
 
 - Both specs in game: choose a build for each class's Primary and Secondary talents, and the ForeverForge addon follows whichever spec is active.

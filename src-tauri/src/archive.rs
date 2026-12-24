@@ -147,7 +147,7 @@ pub fn addon_folders(base: &Path, name: &str) -> Result<Vec<String>> {
     }
     Ok(b.folders.clone())
 }
-fn new_backup(base: &Path) -> Result<PathBuf> {
+pub fn new_backup(base: &Path) -> Result<PathBuf> {
     let id = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_millis()

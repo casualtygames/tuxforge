@@ -380,3 +380,74 @@ select {
   margin-top: 4px;
   color: #1eff00;
 }
+.alts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+.alt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+}
+.alt .xp {
+  position: relative;
+  height: 6px;
+  margin: 6px 0 4px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.08);
+  overflow: hidden;
+}
+.alt .xp span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.alt .xp .done {
+  left: 0;
+  background: #a855f7;
+}
+.alt .xp .rested {
+  background: rgb(56 189 248 / 0.45);
+}
+.alt dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin-top: 6px;
+  font-size: 0.875rem;
+}
+.alt dt {
+  color: rgb(161 161 170);
+}
+.alt dd {
+  margin: 0;
+}
+.health {
+  border-color: rgb(251 146 60 / 0.35);
+}
+.health li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.health li:first-child {
+  border-top: 0;
+}
+aside button.play {
+  justify-content: center;
+  width: 100%;
+  padding: 10px 12px;
+  font-weight: 600;
+  color: #1c1917;
+  background: linear-gradient(180deg, #fdba74, #f97316);
+  border: 0;
+}
+aside button.play:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fed7aa, #fb923c);
+}
