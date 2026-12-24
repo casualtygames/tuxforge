@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Fixed: the Play button and game version at the bottom of the sidebar were pushed off screen on long pages like My addons and Discover. The sidebar now stays in view while the page scrolls.
+
 ## 1.3.0
 
 - Closing the window now minimizes ForeverForge to the system tray. Use the tray icon's menu to show it again or quit. Choose "Quit ForeverForge" under Settings → Closing the window to have closing quit instead.

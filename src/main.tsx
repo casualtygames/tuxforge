@@ -626,7 +626,7 @@ function App() {
   }
   return (
     <div className="flex min-h-screen">
-      <aside className="flex flex-col p-4 w-[205px] shrink-0">
+      <aside className="sticky top-0 flex flex-col h-screen overflow-y-auto p-4 w-[205px] shrink-0">
         <div className="flex items-center gap-2 px-2 mt-3 mb-12 text-lg font-bold">
           <img src="/forge.png" width="31" />
           ForeverForge
