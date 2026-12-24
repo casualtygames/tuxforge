@@ -379,7 +379,8 @@ function App() {
         </div>
       </aside>
       <main className="flex-1 min-w-0 px-8 py-9">
-        <AppUpdateBanner u={appUpdate} />
+        {/* Settings shows the same notice beside its check button. */}
+        {page !== 3 && <AppUpdateBanner u={appUpdate} />}
         <header className="flex items-center justify-between mb-7">
           <h1>{pages[page]}</h1>
           {page === 0 && (

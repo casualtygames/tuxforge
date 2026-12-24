@@ -21,7 +21,13 @@ export function useAppUpdate() {
     [state, setState] = useState<
       "idle" | "checking" | "installing" | "installed"
     >("idle"),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    // On unless turned off in Settings.
+    [auto, setAuto] = useState(localStorage.getItem("appautocheck") !== "0");
+  function chooseAuto(on: boolean) {
+    localStorage.setItem("appautocheck", on ? "1" : "0");
+    setAuto(on);
+  }
   async function check() {
     setState("checking");
     setError("");
@@ -49,7 +55,7 @@ export function useAppUpdate() {
           return;
         }
       } catch {}
-      check();
+      if (auto) check();
     });
   }, []);
   async function install() {
@@ -63,15 +69,24 @@ export function useAppUpdate() {
       setState("idle");
     }
   }
-  return { version, release, state, error, check, install };
+  return {
+    version,
+    release,
+    state,
+    error,
+    auto,
+    chooseAuto,
+    check,
+    install,
+  };
 }
 type Update = ReturnType<typeof useAppUpdate>;
 
-export function AppUpdateBanner({ u }: { u: Update }) {
+/** The available/installed notice with its buttons, shown wherever needed. */
+function UpdateNotice({ u }: { u: Update }) {
   const [notes, toggle] = useState(false);
-  if (!u.release?.newer && u.state !== "installed") return null;
   return (
-    <section className="panel p-4 mb-5 border-orange-400/40">
+    <>
       {u.state === "installed" ? (
         <div className="flex items-center justify-between gap-4">
           <p className="text-zinc-200">
@@ -110,6 +125,16 @@ export function AppUpdateBanner({ u }: { u: Update }) {
           )}
         </>
       )}
+    </>
+  );
+}
+const pending = (u: Update) => u.release?.newer || u.state === "installed";
+
+export function AppUpdateBanner({ u }: { u: Update }) {
+  if (!pending(u)) return null;
+  return (
+    <section className="panel p-4 mb-5 border-orange-400/40">
+      <UpdateNotice u={u} />
       {u.error && <p className="mt-2 text-orange-300">{u.error}</p>}
     </section>
   );
@@ -126,14 +151,29 @@ export function AppUpdateSettings({ u }: { u: Update }) {
           " · Up to date (latest is " + u.release.latest + ")"}
         {u.release?.newer && " · " + u.release.latest + " is available"}
       </p>
-      <p>
-        Updates come from signed releases on Codeberg and are checked when the
-        app opens, at most every 6 hours.
+      <label className="flex items-center gap-3 mt-3 cursor-pointer">
+        <input
+          type="checkbox"
+          style={{ width: "auto" }}
+          checked={u.auto}
+          onChange={(e) => u.chooseAuto(e.target.checked)}
+        />
+        Check for ForeverForge updates when the app opens
+      </label>
+      <p className="mt-2">
+        Updates come from signed releases on Codeberg. When on, the app asks at
+        most every 6 hours.
       </p>
       <button className="mt-3" disabled={u.state !== "idle"} onClick={u.check}>
         <RefreshCw className={u.state === "checking" ? "animate-spin" : ""} />
         Check for app updates
       </button>
+      {/* Shown here too, so a manual check's answer is next to the button. */}
+      {pending(u) && (
+        <div className="mt-4 border-t border-zinc-700 pt-4">
+          <UpdateNotice u={u} />
+        </div>
+      )}
       {u.error && <p className="mt-2 text-orange-300">{u.error}</p>}
     </section>
   );
