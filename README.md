@@ -21,6 +21,8 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 
 ![Discover: search and install Forever addons](docs/screenshots/discover.png)
 
+![ForeverForge offering its own update in Settings](docs/screenshots/app-update.png)
+
 ## Getting started
 
 1. Open ForeverForge. It finds WoW Forever in Steam automatically; if not, set the folder in **Settings**.
