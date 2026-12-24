@@ -1297,24 +1297,36 @@ function InGame(props: {
                     {SPEC_NAMES[spec]}
                   </span>
                 )}
-                <select
-                  aria-label={"Build for " + (ch.name ?? ch.key)}
-                  value={picks.characters[ch.key]?.[spec] ?? ""}
-                  onChange={(e) =>
-                    props.onPickCharacter(ch.key, spec, e.target.value)
-                  }
-                >
-                  <option value="">
-                    {fallback
-                      ? "Class build: " + fallback.name
-                      : "Class build (none)"}
-                  </option>
-                  {own.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
+                {(() => {
+                  // The class's build is the first choice; listing it
+                  // again would look like a duplicate, unless this
+                  // character was set to it on purpose.
+                  const pinned = picks.characters[ch.key]?.[spec];
+                  const others = own.filter(
+                    (o) => o.id !== fallback?.id || o.id === pinned,
+                  );
+                  const same = fallback
+                    ? `Same as ${className} ${SPEC_NAMES[spec]}: ${fallback.name}`
+                    : `Same as ${className} ${SPEC_NAMES[spec]} (no build)`;
+                  if (!others.length)
+                    return <span className="text-sm">{same}</span>;
+                  return (
+                    <select
+                      aria-label={"Build for " + (ch.name ?? ch.key)}
+                      value={pinned ?? ""}
+                      onChange={(e) =>
+                        props.onPickCharacter(ch.key, spec, e.target.value)
+                      }
+                    >
+                      <option value="">{same}</option>
+                      {others.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
                 {p && (
                   <span className="text-xs">
                     {p.followed} of {p.total} points follow it
