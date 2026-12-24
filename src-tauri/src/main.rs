@@ -16,6 +16,7 @@ mod discover;
 mod game;
 mod local;
 mod blp;
+mod builds;
 mod casc;
 mod selfupdate;
 mod spelltext;
@@ -44,6 +45,12 @@ fn run(
     }
     if action == "selfupdate" {
         return selfupdate::install();
+    }
+    if action == "lookup_builds" {
+        return builds::lookup(&args);
+    }
+    if action == "icy_veins_link" {
+        return builds::icy_veins_link(&args);
     }
     if action == "open_url" {
         // Opens a WoW Forever build site in the user's browser.

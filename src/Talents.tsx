@@ -7,6 +7,7 @@ import {
   ClipboardPaste,
   RotateCcw,
   ExternalLink,
+  Search,
 } from "lucide-react";
 import {
   decodeLink,
@@ -15,6 +16,9 @@ import {
   slug,
   prereqsMet,
   encodeGameCode,
+  icyVeinsGuides,
+  isIcyVeins,
+  pointSplit,
   type Prereq,
 } from "./buildImport";
 
@@ -52,6 +56,21 @@ type Data = {
 };
 /** One point per entry, in the order they're spent from level 10. */
 type Build = { id: string; name: string; class: number; order: number[] };
+type Decoded = { name: string; class: number; order: number[]; auto: boolean };
+/** A published build found by lookup. */
+type Found = {
+  source: string;
+  title: string;
+  page: string;
+  kind: string;
+  link: string;
+};
+type Lookup = {
+  class: number;
+  loading: boolean;
+  builds: Found[];
+  failed: string[];
+};
 
 const POINTS = 51;
 // Grid cell and icon size in pixels, close to the in-game talent frame.
@@ -110,6 +129,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
     [code, setCode] = useState(""),
     [importing, setImporting] = useState(""),
     [note, setNote] = useState(""),
+    [lookup, setLookup] = useState<Lookup | null>(null),
     [hover, setHover] = useState(0);
   useEffect(() => {
     if (!enabled || data) return;
@@ -223,7 +243,37 @@ export function Talents({ enabled }: { enabled: boolean }) {
     navigator.clipboard?.writeText(text).catch(() => {});
   }
   /** Our own FFB1 code, or a link from a WoW Forever talent site. */
-  function decode(raw: string) {
+  async function decode(raw: string): Promise<Decoded> {
+    if (isIcyVeins(raw)) {
+      const v = await invoke<{
+        class: string;
+        order: number[];
+        unknown: number;
+      }>("execute", {
+        action: "icy_veins_link",
+        args: raw,
+        progress: new Channel(),
+      });
+      const c = data!.classes.find((c) => slug(c.name) === v.class);
+      if (!c) throw new Error("This game has no " + v.class + " class");
+      const own = data!.trees.filter((t) => t.class === c.id);
+      if (!v.unknown && firstInvalid(v.order, own) === -1)
+        return {
+          name: "Icy Veins " + c.name,
+          class: c.id,
+          order: v.order,
+          auto: false,
+        };
+      // Talents changed since the guide: keep what still fits, reordered.
+      const ranks = new Map<number, number>();
+      for (const id of v.order) ranks.set(id, (ranks.get(id) ?? 0) + 1);
+      const order = autoOrder(ranks, own);
+      if (!order)
+        throw new Error(
+          "That build no longer fits this game version's talents",
+        );
+      return { name: "Icy Veins " + c.name, class: c.id, order, auto: true };
+    }
     if (raw.startsWith(CODE)) {
       const v = JSON.parse(atob(raw.slice(CODE.length)));
       return {
@@ -242,9 +292,14 @@ export function Talents({ enabled }: { enabled: boolean }) {
     return { name: d.name, class: d.class, order, auto: true };
   }
   function importCode() {
+    importBuild(importing.trim()).then((ok) => ok && setImporting(""));
+  }
+  /** Imports a pasted code or link as a new build; false if it failed. */
+  async function importBuild(raw: string, name?: string) {
     setNote("");
     try {
-      const v = decode(importing.trim());
+      const v = await decode(raw);
+      if (name) v.name = name;
       const own = data!.trees.filter((t) => t.class === v.class);
       if (!own.length || firstInvalid(v.order, own) !== -1)
         throw new Error("Doesn't fit this game version's talents");
@@ -263,15 +318,37 @@ export function Talents({ enabled }: { enabled: boolean }) {
       localStorage.setItem("talentclass", String(b.class));
       chooseBuild(b.id);
       localStorage.setItem("talentbuild", b.id);
-      setImporting("");
+      return true;
     } catch (e) {
-      setNote(
-        (e instanceof Error && e.message
-          ? e.message
-          : "That isn't a build code or link") + ".",
-      );
+      const message = e instanceof Error ? e.message : String(e || "");
+      setNote((message || "That isn't a build code or link") + ".");
+      return false;
     }
   }
+  function lookUp() {
+    const name = slug(data!.classes.find((c) => c.id === cls)?.name ?? "");
+    setLookup({ class: cls, loading: true, builds: [], failed: [] });
+    invoke<{ builds: Found[]; failed: string[] }>("execute", {
+      action: "lookup_builds",
+      args: { class: name },
+      progress: new Channel(),
+    })
+      .then((r) => setLookup({ class: cls, loading: false, ...r }))
+      .catch((e) =>
+        setLookup({
+          class: cls,
+          loading: false,
+          builds: [],
+          failed: [String(e)],
+        }),
+      );
+  }
+  const open = (url: string) =>
+    invoke("execute", {
+      action: "open_url",
+      args: url,
+      progress: new Channel(),
+    }).catch(() => {});
   const icon = (id: number) =>
     data!.icons[id] ?? data!.icons[data!.unknown] ?? "";
   const total = order.length;
@@ -382,7 +459,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         <label className="flex-1">
           <input
             className="text-xs"
-            placeholder="Paste a build: a ForeverForge code, an in-game v9_ code, or a ForeverTalent link"
+            placeholder="Paste a build: an Icy Veins calculator link, a ForeverTalent link, an in-game v9_ code or a ForeverForge code"
             value={importing}
             onChange={(e) => setImporting(e.target.value)}
           />
@@ -392,29 +469,16 @@ export function Talents({ enabled }: { enabled: boolean }) {
           Import
         </button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 mb-4 text-sm">
-        <span className="text-zinc-400">
-          Find {data.classes.find((c) => c.id === cls)?.name} builds:
-        </span>
-        {BUILD_SITES.map((s) => (
-          <button
-            key={s.name}
-            className="chip"
-            onClick={() =>
-              invoke("execute", {
-                action: "open_url",
-                args: s.url(
-                  slug(data.classes.find((c) => c.id === cls)?.name ?? ""),
-                ),
-                progress: new Channel(),
-              }).catch(() => {})
-            }
-          >
-            <ExternalLink />
-            {s.name}
-          </button>
-        ))}
-      </div>
+      <BuildLookup
+        className={data.classes.find((c) => c.id === cls)?.name ?? ""}
+        result={lookup?.class === cls ? lookup : null}
+        trees={data.trees}
+        classes={data.classes}
+        onLookUp={lookUp}
+        onClose={() => setLookup(null)}
+        onImport={(link, name) => importBuild(link, name)}
+        onOpen={open}
+      />
       {note && <p className="text-orange-300 mb-3">{note}</p>}
       <div className="flex items-center justify-between mb-3">
         <p>
@@ -690,5 +754,127 @@ export function Talents({ enabled }: { enabled: boolean }) {
         saved on this computer.
       </p>
     </>
+  );
+}
+
+/** Published builds for the chosen class: ForeverTalent's, looked up on
+ * request, and Icy Veins' guides, which open in the browser and import from
+ * their "Open in Calculator" links. */
+function BuildLookup(props: {
+  className: string;
+  result: Lookup | null;
+  trees: Tree[];
+  classes: Data["classes"];
+  onLookUp: () => void;
+  onClose: () => void;
+  onImport: (link: string, name: string) => void;
+  onOpen: (url: string) => void;
+}) {
+  const { className, result, trees, classes } = props;
+  const cls = slug(className);
+  const own = trees.filter(
+    (t) => t.class === classes.find((c) => c.name === className)?.id,
+  );
+  const split = (link: string) => {
+    try {
+      return pointSplit(decodeLink(link, trees, classes).ranks, own);
+    } catch {
+      return "";
+    }
+  };
+  return (
+    <section className="lookup mb-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <strong>Find {className} builds</strong>
+        <span className="flex-1" />
+        {result && !result.loading && (
+          <button className="chip" onClick={props.onClose}>
+            Hide results
+          </button>
+        )}
+        <button
+          disabled={result?.loading}
+          onClick={props.onLookUp}
+          title="Reads ForeverTalent's published WoW Forever builds"
+        >
+          <Search />
+          {result?.loading
+            ? "Looking up…"
+            : result
+              ? "Look up again"
+              : "Look up builds"}
+        </button>
+      </div>
+      {result && !result.loading && (
+        <div className="mt-3">
+          {result.builds.map((b) => (
+            <div key={b.link} className="lookup-row">
+              <div className="flex-1 min-w-0">
+                <div>
+                  {b.title} <span className="badge">{b.kind}</span>
+                </div>
+                <div className="text-xs text-zinc-400">
+                  {b.source}
+                  {split(b.link) && " · " + split(b.link)}
+                  {" · final ranks only: a leveling order is made on import"}
+                </div>
+              </div>
+              <button
+                onClick={() =>
+                  props.onImport(b.link, b.source + ": " + b.title)
+                }
+              >
+                <ClipboardPaste />
+                Import
+              </button>
+              <button className="chip" onClick={() => props.onOpen(b.page)}>
+                <ExternalLink />
+                Page
+              </button>
+            </div>
+          ))}
+          {!result.builds.length && !result.failed.length && (
+            <p className="text-zinc-400">No published builds found.</p>
+          )}
+          {result.failed.map((f) => (
+            <p key={f} className="text-orange-300">
+              Couldn't reach {f}
+            </p>
+          ))}
+        </div>
+      )}
+      <div className="mt-3">
+        <div className="text-sm text-zinc-400 mb-1">
+          Icy Veins guides keep the guide's exact leveling order. Open one,
+          click <em>Open in Calculator</em> under its talent build, then copy
+          that page's address and paste it in the box above.
+        </div>
+        {icyVeinsGuides(cls).map((g) => (
+          <div key={g.spec} className="lookup-row">
+            <div className="flex-1">{g.spec}</div>
+            <button className="chip" onClick={() => props.onOpen(g.leveling)}>
+              <ExternalLink />
+              Leveling guide
+            </button>
+            <button className="chip" onClick={() => props.onOpen(g.endgame)}>
+              <ExternalLink />
+              Endgame talents
+            </button>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2 mt-2 text-sm">
+          {BUILD_SITES.map((s) => (
+            <button
+              key={s.name}
+              className="chip"
+              onClick={() => props.onOpen(s.url(cls))}
+            >
+              <ExternalLink />
+              {s.name} calculator
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }

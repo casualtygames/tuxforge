@@ -285,6 +285,24 @@ select {
 .talent.maxed .rank {
   color: #ffd100;
 }
+.lookup {
+  padding: 12px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 8px;
+}
+.lookup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.lookup .badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.08);
+}
 .talent-tip {
   position: absolute;
   z-index: 20;
