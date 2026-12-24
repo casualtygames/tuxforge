@@ -11,6 +11,61 @@ const SPELL_NAME: u32 = 1990283;
 const CHR_CLASSES: u32 = 1361031;
 const TACT_KEY: u32 = 1302850;
 const TACT_KEY_LOOKUP: u32 = 1302851;
+const SPELL_MISC: u32 = 1003144;
+/// INV_Misc_QuestionMark, for talents without a readable icon.
+const UNKNOWN_ICON: u32 = 134400;
+const SPELL_MISC_LAYOUT: u32 = 0x434B3607;
+/// Interface/TalentFrame/<background>-TopLeft, -TopRight, -BottomLeft and
+/// -BottomRight textures (file IDs from the community listfile).
+const BACKGROUNDS: [(&str, [u32; 4]); 27] = [
+    ("DruidBalance", [136878, 136879, 136876, 136877]),
+    ("DruidFeralCombat", [136882, 136883, 136880, 136881]),
+    ("DruidRestoration", [136886, 136887, 136884, 136885]),
+    ("HunterBeastMastery", [136890, 136891, 136888, 136889]),
+    ("HunterMarksmanship", [136894, 136895, 136892, 136893]),
+    ("HunterSurvival", [136898, 136899, 136896, 136897]),
+    ("MageArcane", [136902, 136903, 136900, 136901]),
+    ("MageFire", [136906, 136907, 136904, 136905]),
+    ("MageFrost", [136910, 136911, 136908, 136909]),
+    ("PaladinCombat", [136914, 136915, 136912, 136913]),
+    ("PaladinHoly", [136918, 136919, 136916, 136917]),
+    ("PaladinProtection", [136922, 136923, 136920, 136921]),
+    ("PriestDiscipline", [136926, 136927, 136924, 136925]),
+    ("PriestHoly", [136930, 136931, 136928, 136929]),
+    ("PriestShadow", [136934, 136935, 136932, 136933]),
+    ("RogueAssassination", [136938, 136939, 136936, 136937]),
+    ("RogueCombat", [136942, 136943, 136940, 136941]),
+    ("RogueSubtlety", [136946, 136947, 136944, 136945]),
+    ("ShamanElementalCombat", [136950, 136951, 136948, 136949]),
+    ("ShamanEnhancement", [136954, 136955, 136952, 136953]),
+    ("ShamanRestoration", [136958, 136959, 136956, 136957]),
+    ("WarlockCurses", [136967, 136968, 136965, 136966]),
+    ("WarlockDestruction", [136971, 136972, 136969, 136970]),
+    ("WarlockSummoning", [136975, 136976, 136973, 136974]),
+    ("WarriorArms", [136983, 136984, 136981, 136982]),
+    ("WarriorFury", [136987, 136988, 136985, 136986]),
+    ("WarriorProtection", [136991, 136992, 136989, 136990]),
+];
+/// Joins a tree's four background pieces (256x256, 64x256, 256x128, 64x128)
+/// into one image.
+fn background(files: &HashMap<u32, Vec<u8>>, ids: &[u32; 4]) -> Result<String> {
+    let parts = ids
+        .iter()
+        .map(|id| blp::decode(files.get(id).context("Missing background")?))
+        .collect::<Result<Vec<_>>>()?;
+    let (w, h) = (parts[0].0 + parts[1].0, parts[0].1 + parts[2].1);
+    let mut out = vec![0u8; w * h * 4];
+    let at = [(0, 0), (parts[0].0, 0), (0, parts[0].1), (parts[0].0, parts[0].1)];
+    for ((pw, ph, px), (x0, y0)) in parts.iter().zip(at) {
+        for y in 0..*ph {
+            let (dy, row) = (y0 + y, &px[y * pw * 4..(y + 1) * pw * 4]);
+            if dy < h && x0 + pw <= w {
+                out[(dy * w + x0) * 4..(dy * w + x0 + pw) * 4].copy_from_slice(row);
+            }
+        }
+    }
+    Ok(blp::data_url(&blp::png(w, h, &out)?))
+}
 // Column layouts this reader understands (from WoWDBDefs).
 const TALENT_LAYOUT: u32 = 0x147B0045;
 const TALENT_TAB_LAYOUT: u32 = 0xB436F3C7;
@@ -80,11 +135,20 @@ pub fn load(base: &Path) -> Result<Value> {
         .filter_map(|(id, k)| Some((*name_of.get(&id)?, k)))
         .collect();
 
-    let files = storage.files(&[TALENT, TALENT_TAB, SPELL_NAME, CHR_CLASSES])?;
+    let files = storage.files(&[TALENT, TALENT_TAB, SPELL_NAME, CHR_CLASSES, SPELL_MISC])?;
     let talents = table(&files, TALENT, Some(TALENT_LAYOUT))?;
     let tabs = table(&files, TALENT_TAB, Some(TALENT_TAB_LAYOUT))?;
     let classes = table(&files, CHR_CLASSES, Some(CHR_CLASSES_LAYOUT))?;
     let names = table(&files, SPELL_NAME, None)?;
+    // SpellMisc: SpellIconFileDataID 10, keyed by its SpellID relation.
+    let misc = table(&files, SPELL_MISC, Some(SPELL_MISC_LAYOUT))?;
+    let icon_of: HashMap<u32, u32> = misc
+        .rows
+        .iter()
+        .filter_map(|r| Some((r.rel?, r.get(10))))
+        .filter(|(_, icon)| *icon != 0)
+        .collect();
+    let mut wanted: Vec<u32> = vec![UNKNOWN_ICON];
     let mut spell: HashMap<u32, String> = names
         .rows
         .iter()
@@ -118,6 +182,8 @@ pub fn load(base: &Path) -> Result<Value> {
             continue;
         }
         let name = ranks.iter().find_map(|s| spell.get(s).filter(|n| !n.is_empty()));
+        let icon = ranks.iter().find_map(|s| icon_of.get(s)).copied().unwrap_or(UNKNOWN_ICON);
+        wanted.push(icon);
         let requires = r.vals[12]
             .iter()
             .zip(&r.vals[13])
@@ -130,6 +196,7 @@ pub fn load(base: &Path) -> Result<Value> {
             "tier": r.get(1),
             "column": r.get(3),
             "ranks": ranks.len(),
+            "icon": icon,
             "spells": ranks,
             "requires": requires,
         }));
@@ -147,12 +214,36 @@ pub fn load(base: &Path) -> Result<Value> {
                 "name": tabs.string(r, 0).unwrap_or_default(),
                 "class": r.get(5).trailing_zeros() + 1,
                 "order": r.get(3),
+                "icon": r.get(7),
+                "background": tabs.string(r, 1).unwrap_or_default(),
                 "talents": list,
             })
         })
         .collect();
     trees.sort_by_key(|t| (t["class"].as_u64(), t["order"].as_u64()));
-    let result = json!({"build": storage.version, "classes": class_list, "trees": trees});
+    wanted.extend(trees.iter().filter_map(|t| t["icon"].as_u64().map(|i| i as u32)));
+    wanted.sort();
+    wanted.dedup();
+    // Icons as PNG data URLs; unreadable ones fall back in the page.
+    let mut icons = serde_json::Map::new();
+    for (id, bytes) in storage.files(&wanted)? {
+        if let Ok((w, h, px)) = blp::decode(&bytes) {
+            icons.insert(id.to_string(), json!(blp::data_url(&blp::png(w, h, &px)?)));
+        }
+    }
+    // Tree backgrounds, keyed by tree.
+    let pieces: Vec<u32> = BACKGROUNDS.iter().flat_map(|(_, ids)| *ids).collect();
+    let files = storage.files(&pieces)?;
+    let mut backgrounds = serde_json::Map::new();
+    for t in &trees {
+        let name = t["background"].as_str().unwrap_or("");
+        if let Some((_, ids)) = BACKGROUNDS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            if let Ok(url) = background(&files, ids) {
+                backgrounds.insert(t["id"].to_string(), json!(url));
+            }
+        }
+    }
+    let result = json!({"build": storage.version, "classes": class_list, "trees": trees, "icons": icons, "unknown": UNKNOWN_ICON, "backgrounds": backgrounds});
     *CACHE.lock().unwrap() = Some((key, result.clone()));
     Ok(result)
 }
@@ -172,7 +263,24 @@ fn live_talents() -> Result<()> {
         .flat_map(|t| t["talents"].as_array().unwrap())
         .filter(|t| t["name"].is_null())
         .count();
-    println!("{} trees, {talents} talents, {unnamed} unnamed, build {}", trees.len(), v["build"]);
+    let icons = v["icons"].as_object().unwrap();
+    let missing = trees
+        .iter()
+        .flat_map(|t| t["talents"].as_array().unwrap())
+        .filter(|t| !icons.contains_key(&t["icon"].to_string()) || t["icon"] == UNKNOWN_ICON)
+        .count();
+    println!(
+        "{} trees, {talents} talents, {unnamed} unnamed, {} icons ({} KB), {missing} talents without their icon, {} backgrounds ({} KB), build {}",
+        trees.len(),
+        icons.len(),
+        v["icons"].to_string().len() / 1024,
+        v["backgrounds"].as_object().unwrap().len(),
+        v["backgrounds"].to_string().len() / 1024,
+        v["build"]
+    );
+    if let Ok(out) = std::env::var("FOREVERFORGE_TALENTS_OUT") {
+        std::fs::write(out, v.to_string())?;
+    }
     assert!(talents > 400 && unnamed <= 13);
     Ok(())
 }

@@ -8,6 +8,7 @@ type Talent = {
   tier: number;
   column: number;
   ranks: number;
+  icon: number;
   spells: number[];
   requires: { id: number; rank: number }[];
 };
@@ -16,17 +17,24 @@ type Tree = {
   name: string;
   class: number;
   order: number;
+  icon: number;
   talents: Talent[];
 };
 type Data = {
   build: string;
   classes: { id: number; name: string; color: string }[];
   trees: Tree[];
+  icons: Record<string, string>;
+  backgrounds: Record<string, string>;
+  unknown: number;
 };
 /** One point per entry, in the order they're spent from level 10. */
 type Build = { id: string; name: string; class: number; order: number[] };
 
 const POINTS = 51;
+// Grid cell and icon size in pixels, close to the in-game talent frame.
+const CELL = 60;
+const ICON = 40;
 const FIRST_LEVEL = 10;
 const CODE = "FFB1.";
 
@@ -79,7 +87,8 @@ export function Talents({ enabled }: { enabled: boolean }) {
     ),
     [code, setCode] = useState(""),
     [importing, setImporting] = useState(""),
-    [note, setNote] = useState("");
+    [note, setNote] = useState(""),
+    [hover, setHover] = useState(0);
   useEffect(() => {
     if (!enabled || data) return;
     setLoading(true);
@@ -198,6 +207,8 @@ export function Talents({ enabled }: { enabled: boolean }) {
       );
     }
   }
+  const icon = (id: number) =>
+    data!.icons[id] ?? data!.icons[data!.unknown] ?? "";
   const total = order.length;
   const next = order.slice(have, have + 3);
   const color = data.classes.find((c) => c.id === cls)?.color;
@@ -345,83 +356,171 @@ export function Talents({ enabled }: { enabled: boolean }) {
             .join(" · ")}
         </p>
       )}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="flex flex-wrap gap-3 justify-center">
         {trees.map((tree) => {
           const tiers = Math.max(0, ...tree.talents.map((t) => t.tier)) + 1;
           const points = spent.get(tree.id) ?? 0;
+          const at = (t: Talent) => ({
+            x: (t.column + 0.5) * CELL,
+            y: (t.tier + 0.5) * CELL,
+          });
+          const tip = tree.talents.find((t) => t.id === hover);
           return (
-            <section key={tree.id} className="panel p-3">
-              <h2 className="flex justify-between">
+            <section key={tree.id} className="talent-tree">
+              <h2>
+                <img src={icon(tree.icon)} alt="" />
                 {tree.name}
-                <span className="text-zinc-400">{points}</span>
+                <span>{points}</span>
               </h2>
               <div
-                className="grid gap-2"
+                className="talent-grid"
                 style={{
-                  gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-                  gridTemplateRows: `repeat(${tiers}, auto)`,
+                  width: 4 * CELL,
+                  height: tiers * CELL,
+                  backgroundImage: data.backgrounds[tree.id]
+                    ? `url(${data.backgrounds[tree.id]})`
+                    : undefined,
                 }}
               >
+                <svg
+                  className="talent-arrows"
+                  width={4 * CELL}
+                  height={tiers * CELL}
+                  aria-hidden
+                >
+                  {tree.talents.flatMap((t) =>
+                    t.requires.map((q) => {
+                      const p = talentOf.get(q.id);
+                      if (!p) return null;
+                      const a = at(p),
+                        b = at(t),
+                        half = ICON / 2 + 3,
+                        met = (rank.get(q.id) ?? 0) >= q.rank;
+                      // Down the column, across the tier, or across then down.
+                      const path =
+                        p.column === t.column
+                          ? `M${a.x},${a.y + half} V${b.y - half - 6}`
+                          : p.tier === t.tier
+                            ? `M${a.x + Math.sign(b.x - a.x) * half},${a.y} H${b.x - Math.sign(b.x - a.x) * (half + 6)}`
+                            : `M${a.x + Math.sign(b.x - a.x) * half},${a.y} H${b.x} V${b.y - half - 6}`;
+                      return (
+                        <path
+                          key={p.id + "-" + t.id}
+                          d={path}
+                          className={met ? "met" : ""}
+                          markerEnd={`url(#${met ? "head-met" : "head"})`}
+                        />
+                      );
+                    }),
+                  )}
+                  <defs>
+                    {["head", "head-met"].map((id) => (
+                      <marker
+                        key={id}
+                        id={id}
+                        viewBox="0 0 10 10"
+                        refX="2"
+                        refY="5"
+                        markerWidth="3.2"
+                        markerHeight="3.2"
+                        orient="auto"
+                      >
+                        <path
+                          d="M0,0 L10,5 L0,10 z"
+                          className={id === "head-met" ? "met" : ""}
+                        />
+                      </marker>
+                    ))}
+                  </defs>
+                </svg>
                 {tree.talents.map((t) => {
                   const r = rank.get(t.id) ?? 0;
                   const open =
                     points >= t.tier * 5 &&
                     t.requires.every((q) => (rank.get(q.id) ?? 0) >= q.rank);
-                  const due = order.indexOf(t.id);
-                  const learned = order
-                    .slice(0, have)
-                    .filter((x) => x === t.id).length;
-                  const reqs = t.requires
-                    .map((q) => {
-                      const p = talentOf.get(q.id);
-                      return "Requires " + q.rank + " " + (p ? nameOf(p) : "?");
-                    })
-                    .join(", ");
+                  const state =
+                    r === t.ranks
+                      ? "maxed"
+                      : r || (open && total < POINTS)
+                        ? "open"
+                        : "locked";
+                  const { x, y } = at(t);
                   return (
                     <button
                       key={t.id}
-                      className={
-                        "talent " +
-                        (r === t.ranks
-                          ? "maxed"
-                          : r
-                            ? "partial"
-                            : open && total < POINTS
-                              ? ""
-                              : "locked")
-                      }
-                      style={{
-                        gridColumn: t.column + 1,
-                        gridRow: t.tier + 1,
-                      }}
-                      title={
-                        nameOf(t) +
-                        " · " +
-                        t.ranks +
-                        (t.ranks === 1 ? " rank" : " ranks") +
-                        (t.tier ? " · Needs " + t.tier * 5 + " points" : "") +
-                        (reqs ? " · " + reqs : "") +
-                        (due >= 0
-                          ? " · First point at level " + (FIRST_LEVEL + due)
-                          : "") +
-                        (t.name ? "" : " · Spell " + t.spells[0])
-                      }
+                      className={"talent " + state}
+                      style={{ left: x - ICON / 2, top: y - ICON / 2 }}
+                      aria-label={nameOf(t) + " " + r + " of " + t.ranks}
+                      onMouseEnter={() => setHover(t.id)}
+                      onMouseLeave={() => setHover(0)}
+                      onFocus={() => setHover(t.id)}
+                      onBlur={() => setHover(0)}
                       onClick={() => add(t)}
                       onContextMenu={(e) => {
                         e.preventDefault();
                         remove(t);
                       }}
                     >
-                      <span className="talent-name">{nameOf(t)}</span>
-                      <small>
+                      <img src={icon(t.icon)} alt="" draggable={false} />
+                      <span className="rank">
                         {r}/{t.ranks}
-                        {level < 60 && r > 0 && learned < r && (
-                          <span className="text-sky-300"> · {learned} now</span>
-                        )}
-                      </small>
+                      </span>
                     </button>
                   );
                 })}
+                {tip &&
+                  (() => {
+                    const r = rank.get(tip.id) ?? 0;
+                    const { x, y } = at(tip);
+                    const due = order.indexOf(tip.id);
+                    const right = tip.column < 2;
+                    return (
+                      <div
+                        className="talent-tip"
+                        style={{
+                          top: y - ICON / 2,
+                          ...(right
+                            ? { left: x + ICON / 2 + 8 }
+                            : { right: 4 * CELL - x + ICON / 2 + 8 }),
+                        }}
+                      >
+                        <strong>{nameOf(tip)}</strong>
+                        <p>
+                          Rank {r}/{tip.ranks}
+                        </p>
+                        {points < tip.tier * 5 && (
+                          <p className="bad">
+                            Requires {tip.tier * 5} points in {tree.name}
+                          </p>
+                        )}
+                        {tip.requires.map((q) => {
+                          const p = talentOf.get(q.id);
+                          const ok = (rank.get(q.id) ?? 0) >= q.rank;
+                          return (
+                            <p key={q.id} className={ok ? "" : "bad"}>
+                              Requires {q.rank} point{q.rank > 1 ? "s" : ""} in{" "}
+                              {p ? nameOf(p) : "?"}
+                            </p>
+                          );
+                        })}
+                        {due >= 0 && (
+                          <p className="when">
+                            First point at level {FIRST_LEVEL + due}
+                          </p>
+                        )}
+                        {!tip.name && (
+                          <p className="when">
+                            Name not released yet (spell {tip.spells[0]})
+                          </p>
+                        )}
+                        <p className="hint">
+                          {r < tip.ranks ? "Click to add" : ""}
+                          {r < tip.ranks && r > 0 ? " · " : ""}
+                          {r > 0 ? "Right-click to remove" : ""}
+                        </p>
+                      </div>
+                    );
+                  })()}
               </div>
             </section>
           );

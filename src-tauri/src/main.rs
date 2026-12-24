@@ -15,6 +15,7 @@ mod archive;
 mod discover;
 mod game;
 mod local;
+mod blp;
 mod casc;
 mod selfupdate;
 mod talents;

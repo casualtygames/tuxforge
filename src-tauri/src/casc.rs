@@ -326,6 +326,8 @@ pub struct Row {
     pub id: u32,
     global: usize,
     pub vals: Vec<Vec<u32>>,
+    /// The foreign key from the relationship map, e.g. SpellMisc's SpellID.
+    pub rel: Option<u32>,
 }
 impl Row {
     pub fn get(&self, field: usize) -> u32 {
@@ -406,12 +408,21 @@ impl Table {
         }
         let mut rows: Vec<Row> = vec![];
         let mut global = 0;
-        for &(tact, offset, count, string_size, id_size, copies, _) in &secs {
+        for &(tact, offset, count, string_size, id_size, copies, rel_size) in &secs {
             let records = b.get(offset..offset + count * record_size).context("Truncated table")?;
             let mut q = offset + count * record_size + string_size;
             let ids: Vec<u32> = (0..id_size / 4).map(|i| le32(b, q + 4 * i)).collect::<Result<_>>()?;
             q += id_size;
             let copy: Vec<(u32, u32)> = (0..copies).map(|i| Ok((le32(b, q + 8 * i)?, le32(b, q + 8 * i + 4)?))).collect::<Result<_>>()?;
+            q += 8 * copies;
+            // Relationship map: count, min, max, then (foreign ID, record index).
+            let mut rel: HashMap<usize, u32> = HashMap::new();
+            if rel_size >= 12 {
+                let n = le32(b, q)? as usize;
+                for k in 0..n.min((rel_size - 12) / 8) {
+                    rel.insert(le32(b, q + 16 + 8 * k)? as usize, le32(b, q + 12 + 8 * k)?);
+                }
+            }
             if tact != 0 && records.iter().all(|x| *x == 0) {
                 // Still encrypted: not released to this client.
                 global += count;
@@ -440,7 +451,7 @@ impl Table {
                         _ => return Err(anyhow!("Unknown field storage")),
                     });
                 }
-                rows.push(Row { id, global, vals });
+                rows.push(Row { id, global, vals, rel: rel.get(&r).copied() });
                 global += 1;
             }
             for (new, old) in copy {
