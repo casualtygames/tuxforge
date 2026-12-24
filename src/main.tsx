@@ -119,6 +119,25 @@ type FileInfo = {
   error?: string;
 };
 type Check = { kind: number | null; results: Record<string, FileInfo> };
+// A startup check is skipped when the last one finished this recently; its
+// saved results are shown instead.
+const FRESH = 30 * 60 * 1000;
+type Saved = { at: number; check: Check };
+function saved(): Saved | undefined {
+  try {
+    const s = JSON.parse(localStorage.getItem("lastcheck") ?? "");
+    return typeof s?.at === "number" && s.check?.results ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function ago(at: number) {
+  const min = Math.floor((Date.now() - at) / 60000);
+  if (min < 1) return "just now";
+  if (min < 60) return min + " min ago";
+  const h = Math.floor(min / 60);
+  return h < 24 ? h + " h ago" : Math.floor(h / 24) + " d ago";
+}
 const pages = ["My addons", "Discover", "Backups", "Settings"];
 const icons = [Boxes, Search, History, Settings];
 function App() {
@@ -145,7 +164,8 @@ function App() {
     [open, expand] = useState(""),
     [doomed, condemn] = useState<Backup>(),
     [leaving, abandon] = useState<Addon>(),
-    [progress, track] = useState<Progress>();
+    [progress, track] = useState<Progress>(),
+    [checkedAt, stamp] = useState(saved()?.at);
   const results = check?.results ?? {};
   const game = library.game,
     iface = game?.interface ?? 16001;
@@ -191,6 +211,9 @@ function App() {
       }
       if (action === "check") {
         verified(data);
+        const at = Date.now();
+        localStorage.setItem("lastcheck", JSON.stringify({ at, check: data }));
+        stamp(at);
         return;
       }
       if (action === "key") {
@@ -289,10 +312,21 @@ function App() {
       const data = await run("scan");
       if (!data?.path) return;
       if (pruneDays) await run("prune", pruneDays);
-      if (autoCheck && data.addons.length)
-        run("check", official ? "official" : "public");
+      if (autoCheck && data.addons.length) {
+        const last = saved();
+        // Update re-verifies each release, so slightly old results are safe.
+        if (last && Date.now() - last.at < FRESH) verified(last.check);
+        else run("check", official ? "official" : "public");
+      }
     })();
   }, []);
+  // Keep the saved results in step as updates, uninstalls and links change
+  // them, without moving the time of the check itself.
+  useEffect(() => {
+    const last = saved();
+    if (check && last)
+      localStorage.setItem("lastcheck", JSON.stringify({ ...last, check }));
+  }, [check]);
   function install(names: string[]) {
     const list = names.flatMap((n) => results[n].folders);
     if (
@@ -346,7 +380,15 @@ function App() {
         <header className="flex items-center justify-between mb-7">
           <h1>{pages[page]}</h1>
           {page === 0 && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 items-center">
+              {checkedAt && busy !== "check" && (
+                <p
+                  className="mr-2"
+                  title={new Date(checkedAt).toLocaleString()}
+                >
+                  Checked {ago(checkedAt)}
+                </p>
+              )}
               <button
                 className={
                   "relative overflow-hidden" +
@@ -755,6 +797,8 @@ function App() {
               </label>
               <p className="mt-2">
                 Only checks. Nothing is installed until you choose Update.
+                Skipped if the last check was under 30 minutes ago; its results
+                are shown instead.
               </p>
               <div className="flex items-center gap-3 mt-4">
                 <span>Delete backups automatically</span>
@@ -792,6 +836,9 @@ function App() {
                   localStorage.setItem("provider", e.target.value);
                   chooseOfficial(e.target.value === "official");
                   verified(undefined);
+                  // Results from the other source don't carry over.
+                  localStorage.removeItem("lastcheck");
+                  stamp(undefined);
                   say("");
                 }}
               >
