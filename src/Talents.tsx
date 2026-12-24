@@ -64,6 +64,10 @@ type Found = {
   page: string;
   kind: string;
   link: string;
+  about?: string;
+  /** Points per tree as the site states them, e.g. "17 / 33 / 0". */
+  split?: string;
+  level?: number;
 };
 type Lookup = {
   class: number;
@@ -348,7 +352,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
       action: "open_url",
       args: url,
       progress: new Channel(),
-    }).catch(() => {});
+    }).catch((e) => setNote("Couldn't open the browser: " + String(e)));
   const icon = (id: number) =>
     data!.icons[id] ?? data!.icons[data!.unknown] ?? "";
   const total = order.length;
@@ -459,7 +463,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         <label className="flex-1">
           <input
             className="text-xs"
-            placeholder="Paste a build: an Icy Veins calculator link, a ForeverTalent link, an in-game v9_ code or a ForeverForge code"
+            placeholder="Paste a build: an Icy Veins, Talents Forever or ForeverTalent link, an in-game v9_ code or a ForeverForge code"
             value={importing}
             onChange={(e) => setImporting(e.target.value)}
           />
@@ -771,6 +775,13 @@ function BuildLookup(props: {
   onOpen: (url: string) => void;
 }) {
   const { className, result, trees, classes } = props;
+  const [kind, setKind] = useState("All");
+  const kinds = ["All", "Most popular", "Leveling", "PvE", "PvP"].filter(
+    (k) => k === "All" || result?.builds.some((b) => b.kind === k),
+  );
+  const shown = (result?.builds ?? []).filter(
+    (b) => kind === "All" || b.kind === kind,
+  );
   const cls = slug(className);
   const own = trees.filter(
     (t) => t.class === classes.find((c) => c.name === className)?.id,
@@ -795,7 +806,7 @@ function BuildLookup(props: {
         <button
           disabled={result?.loading}
           onClick={props.onLookUp}
-          title="Reads ForeverTalent's published WoW Forever builds"
+          title="Reads published WoW Forever builds from Talents Forever and ForeverTalent"
         >
           <Search />
           {result?.loading
@@ -807,32 +818,70 @@ function BuildLookup(props: {
       </div>
       {result && !result.loading && (
         <div className="mt-3">
-          {result.builds.map((b) => (
-            <div key={b.link} className="lookup-row">
-              <div className="flex-1 min-w-0">
-                <div>
-                  {b.title} <span className="badge">{b.kind}</span>
-                </div>
-                <div className="text-xs text-zinc-400">
-                  {b.source}
-                  {split(b.link) && " · " + split(b.link)}
-                  {" · final ranks only: a leveling order is made on import"}
-                </div>
-              </div>
+          <div className="flex flex-wrap gap-2 mb-2">
+            {kinds.map((k) => (
               <button
-                onClick={() =>
-                  props.onImport(b.link, b.source + ": " + b.title)
-                }
+                key={k}
+                className={"chip " + (k === kind ? "active" : "")}
+                aria-pressed={k === kind}
+                onClick={() => setKind(k)}
               >
-                <ClipboardPaste />
-                Import
+                {k} (
+                {
+                  result.builds.filter((b) => k === "All" || b.kind === k)
+                    .length
+                }
+                )
               </button>
-              <button className="chip" onClick={() => props.onOpen(b.page)}>
-                <ExternalLink />
-                Page
-              </button>
-            </div>
-          ))}
+            ))}
+          </div>
+          <div className="lookup-list">
+            {shown.map((b) => {
+              const mine = split(b.link);
+              const stale = !!b.split && !!mine && mine !== b.split;
+              return (
+                <div key={b.kind + b.link} className="lookup-row">
+                  <div className="flex-1 min-w-0">
+                    <div>
+                      {b.title} <span className="badge">{b.kind}</span>
+                      {b.level && b.level < 60 && (
+                        <span className="badge">level {b.level}</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-zinc-400">
+                      {b.source}
+                      {mine && " · " + mine}
+                      {b.about && " · " + b.about}
+                    </div>
+                    {(stale || !mine) && (
+                      <div className="text-xs text-orange-300">
+                        Doesn't match this game version's talents
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    disabled={stale || !mine}
+                    onClick={() =>
+                      props.onImport(b.link, b.source + ": " + b.title)
+                    }
+                  >
+                    <ClipboardPaste />
+                    Import
+                  </button>
+                  <button className="chip" onClick={() => props.onOpen(b.page)}>
+                    <ExternalLink />
+                    Page
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {result.builds.length > 0 && (
+            <p className="text-xs text-zinc-400 mt-2">
+              These sites share final ranks only, so imports get a leveling
+              order: main tree first, lower rows first.
+            </p>
+          )}
           {!result.builds.length && !result.failed.length && (
             <p className="text-zinc-400">No published builds found.</p>
           )}

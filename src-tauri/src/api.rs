@@ -1,10 +1,10 @@
 use super::*;
 use reqwest::blocking::Client;
 use sha1::{Digest, Sha1};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use game::Fit;
 pub fn secret(value: Option<String>) -> Result<String> {
-    let mut c = Command::new("/usr/bin/secret-tool");
+    let mut c = host_command("/usr/bin/secret-tool");
     match &value {
         None => {
             c.arg("lookup");

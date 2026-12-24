@@ -414,3 +414,17 @@ fn live_link() -> Result<()> {
     assert_eq!(plan["newer"], true);
     Ok(())
 }
+
+/// Host programs don't inherit the AppImage's library paths. Meaningful
+/// when run with APPDIR, APPIMAGE and LD_LIBRARY_PATH set (see README).
+#[test]
+fn host_programs_get_a_clean_environment() {
+    let out = host_command("env").output().unwrap();
+    let env = String::from_utf8_lossy(&out.stdout);
+    if let (Some(appdir), Some(_)) = (std::env::var_os("APPDIR"), std::env::var_os("APPIMAGE")) {
+        let appdir = appdir.to_string_lossy().to_string();
+        assert!(!env.lines().any(|l| l.starts_with("LD_LIBRARY_PATH=")), "{env}");
+        assert!(!env.lines().any(|l| l.contains(&appdir)), "{env}");
+        assert!(env.lines().any(|l| l.starts_with("PATH=")));
+    }
+}

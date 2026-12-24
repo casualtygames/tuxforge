@@ -58,16 +58,10 @@ fn run(
         let host = url.host_str().unwrap_or("").trim_start_matches("www.");
         ensure!(
             url.scheme() == "https"
-                && ["icy-veins.com", "forevertalents.net", "forevercalc.com"].contains(&host),
+                && ["icy-veins.com", "forevertalents.net", "forevercalc.com", "talentsforever.com"].contains(&host),
             "Not a build site"
         );
-        std::process::Command::new("xdg-open")
-            .arg(url.as_str())
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .context("Could not open a browser")?;
+        open_external(url.as_str()).context("Could not open a browser")?;
         return Ok(Value::Null);
     }
     if action == "reveal" {
@@ -81,13 +75,7 @@ fn run(
                 && file.is_file(),
             "Not an exported addon list"
         );
-        std::process::Command::new("xdg-open")
-            .arg(file.parent().context("No folder")?)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .context("Could not open the folder")?;
+        open_external(file.parent().context("No folder")?).context("Could not open the folder")?;
         return Ok(Value::Null);
     }
     if action == "version" {
@@ -107,13 +95,7 @@ fn run(
                 ("search", query),
             ],
         )?;
-        std::process::Command::new("xdg-open")
-            .arg(url.as_str())
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .context("Could not open a browser")?;
+        open_external(url.as_str()).context("Could not open a browser")?;
         return Ok(Value::Null);
     }
     if action == "key" {
@@ -195,6 +177,49 @@ fn run(
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})
 }
+/// A command for a program of the host system. Inside the AppImage the
+/// environment points at the app's bundled libraries (LD_LIBRARY_PATH and
+/// friends); passed on, host programs such as the browser launcher load
+/// them and fail, so they are removed.
+pub fn host_command(program: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(program);
+    if let Some(appdir) = std::env::var_os("APPDIR").filter(|_| std::env::var_os("APPIMAGE").is_some()) {
+        let appdir = appdir.to_string_lossy().trim_end_matches('/').to_string();
+        for var in [
+            "LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PERLLIB",
+            "QT_PLUGIN_PATH", "GTK_DATA_PREFIX", "GTK_THEME", "GTK_EXE_PREFIX", "GTK_PATH", "GTK_IM_MODULE_FILE",
+            "GDK_PIXBUF_MODULE_FILE", "GIO_MODULE_DIR", "GSETTINGS_SCHEMA_DIR", "GI_TYPELIB_PATH",
+            "APPDIR", "APPIMAGE", "ARGV0", "OWD",
+        ] {
+            c.env_remove(var);
+        }
+        // Drop the AppImage's own entries from search paths.
+        for var in ["PATH", "XDG_DATA_DIRS"] {
+            if let Some(v) = std::env::var_os(var) {
+                let kept: Vec<_> = std::env::split_paths(&v)
+                    .filter(|p| !p.as_os_str().is_empty() && !p.to_string_lossy().starts_with(&appdir))
+                    .collect();
+                if let Ok(joined) = std::env::join_paths(kept) {
+                    c.env(var, joined);
+                }
+            }
+        }
+    }
+    c
+}
+
+/// Opens a link or folder with the desktop's default application.
+fn open_external(target: impl AsRef<std::ffi::OsStr>) -> Result<()> {
+    host_command("xdg-open")
+        .arg(target)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+
 #[tauri::command]
 async fn execute(
     app: tauri::AppHandle,

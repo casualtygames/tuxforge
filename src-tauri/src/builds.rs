@@ -1,6 +1,7 @@
-//! Published WoW Forever talent builds: ForeverTalent's leveling builds,
-//! looked up when asked, and Icy Veins calculator links, decoded with Icy
-//! Veins' static talent data. Responses are kept for an hour.
+//! Published WoW Forever talent builds: Talents Forever's most popular
+//! builds and ForeverTalent's leveling builds, looked up when asked, and
+//! Icy Veins calculator links, decoded with Icy Veins' static talent data.
+//! Responses are kept for an hour.
 use super::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -8,6 +9,7 @@ use std::time::{Duration, Instant};
 
 const ICY_VEINS_DATA: &str = "https://static.icy-veins.com/r2/icydb/wowf/talents";
 const FOREVER_TALENTS: &str = "https://forevertalents.net";
+const TALENTS_FOREVER: &str = "https://talentsforever.com";
 const KEEP: Duration = Duration::from_secs(3600);
 const CLASSES: [&str; 9] = ["druid", "hunter", "mage", "paladin", "priest", "rogue", "shaman", "warlock", "warrior"];
 
@@ -100,6 +102,88 @@ pub fn icy_veins_link(args: &Value) -> Result<Value> {
     }))
 }
 
+/// Text with tags removed, entities decoded and spaces collapsed.
+fn text(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => {
+                tag = false;
+                out.push(' ');
+            }
+            _ if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out
+        .replace("&amp;", "&")
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&quot;", "\"")
+        .replace("&nbsp;", " ");
+    out.split_whitespace().collect::<Vec<_>>().join(" ").replace(" ,", ",").replace(" .", ".")
+}
+
+/// The inner HTML of the last `open` element before `at`, up to `close`.
+fn last_before<'a>(html: &'a str, at: usize, open: &str, close: &str) -> Option<&'a str> {
+    let start = html[..at].rfind(open)? + open.len();
+    let end = start + html[start..].find(close)?;
+    (end <= at).then(|| &html[start..end])
+}
+
+/// Talents Forever's most popular builds for a class, by what players tag
+/// them for (leveling, PvE, PvP). Ranks per tree in the link, one digit per
+/// talent in tier then column order: `/<class>/<level>/<tree>-<tree>-<tree>-<version>`.
+fn talents_forever(client: &reqwest::blocking::Client, class: &str) -> Result<Vec<Value>> {
+    let page = format!("{TALENTS_FOREVER}/{class}/builds");
+    let html = get(client, &page)?;
+    let mut builds = vec![];
+    for (at, href) in attributes(&html, "href") {
+        // Only the rows' "Load" links.
+        if !html[..at].ends_with("<a class=\"load\" href=\"") {
+            continue;
+        }
+        let Some(rest) = href.strip_prefix(&format!("/{class}/")) else { continue };
+        if !rest.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '/') {
+            continue;
+        }
+        let kind = ["leveling", "pve", "pvp"]
+            .iter()
+            .filter_map(|k| html[..at].rfind(&format!("id=\"for-{k}\"")).map(|i| (i, *k)))
+            .max()
+            .map_or("", |(_, k)| k);
+        let row = html[..at].rfind("<li").unwrap_or(0);
+        let inside = |open: &str, close: &str| last_before(&html, at, open, close).filter(|_| html[..at].rfind(open).is_some_and(|i| i > row)).map(text);
+        let Some(title) = inside("<h3 class=\"bn\">", "</h3>") else { continue };
+        let points = inside("<span class=\"pts\">", "</span>");
+        // The description, without the point split and talent lists the
+        // planner shows itself.
+        let mut about = inside("<span class=\"meta\">", "</span></span>").unwrap_or_default();
+        for cut in [" Maxes ", " Takes "] {
+            if let Some(i) = about.find(cut) {
+                about.truncate(i);
+            }
+        }
+        if let Some(i) = points.as_deref().and_then(|p| about.find(p)) {
+            about.truncate(i);
+        }
+        let level: u32 = rest.split('/').next().and_then(|l| l.parse().ok()).unwrap_or(60);
+        builds.push(json!({
+            "source": "Talents Forever",
+            "title": title,
+            "kind": match kind { "leveling" => "Leveling", "pve" => "PvE", "pvp" => "PvP", _ => "Most popular" },
+            "about": about.trim().trim_end_matches('·').trim(),
+            "level": level,
+            "split": points.map(|p| p.split('/').map(|t| t.split_whitespace().last().unwrap_or("0").to_string()).collect::<Vec<_>>().join(" / ")),
+            "page": format!("{page}#for-{kind}"),
+            "link": format!("{TALENTS_FOREVER}{href}"),
+        }));
+    }
+    Ok(builds)
+}
+
 fn forever_talents(client: &reqwest::blocking::Client, class: &str) -> Result<Vec<Value>> {
     let page = format!("{FOREVER_TALENTS}/builds/");
     let html = get(client, &page)?;
@@ -123,16 +207,36 @@ fn forever_talents(client: &reqwest::blocking::Client, class: &str) -> Result<Ve
 }
 
 /// Published builds for a class ("warrior", ...) from sites that allow
-/// apps to read them: ForeverTalent's leveling builds.
+/// apps to read them. A site that can't be reached is reported by name and
+/// the others are still returned.
 pub fn lookup(args: &Value) -> Result<Value> {
     let class = args["class"].as_str().unwrap_or_default().to_lowercase();
     ensure!(CLASSES.contains(&class.as_str()), "Unknown class");
     let client = client()?;
-    let (builds, failed) = match forever_talents(&client, &class) {
-        Ok(found) => (found, vec![]),
-        Err(e) => (vec![], vec![format!("ForeverTalent: {e:#}")]),
-    };
+    let mut builds = vec![];
+    let mut failed = vec![];
+    for (site, result) in [
+        ("Talents Forever", talents_forever(&client, &class)),
+        ("ForeverTalent", forever_talents(&client, &class)),
+    ] {
+        match result {
+            Ok(found) => builds.extend(found),
+            Err(e) => failed.push(format!("{site}: {e:#}")),
+        }
+    }
     Ok(json!({ "builds": builds, "failed": failed }))
+}
+
+#[test]
+fn talents_forever_rows() {
+    let html = r##"<h2 id="for-pve">PvE</h2><ol><li><span class="rank">1</span><div class="bt"><h3 class="bn">Fury Warrior 17/33/0, with Improved Execute</h3>
+      <span class="meta">DPS · <em>50</em> PvE tags<span class="tmi"> of its 61 · across 13 close builds</span></span>
+      <span class="pts">Arms <i></i>17 <i>/</i> Fury <i></i>33 <i>/</i> Protection <i></i>0</span></div>
+      <span class="tfgo"><a class="load" href="/warrior/60/30303213002-050530055120100231--12">Load</a></span></li></ol>"##;
+    let at = html.find("/warrior/60/").unwrap();
+    assert_eq!(text(last_before(html, at, "<h3 class=\"bn\">", "</h3>").unwrap()), "Fury Warrior 17/33/0, with Improved Execute");
+    assert_eq!(text(last_before(html, at, "<span class=\"meta\">", "</span></span>").unwrap()), "DPS · 50 PvE tags of its 61 · across 13 close builds");
+    assert!(html[..at].ends_with("<a class=\"load\" href=\""));
 }
 
 #[test]
@@ -149,17 +253,11 @@ fn live_lookup() -> Result<()> {
         let found = lookup(&json!({ "class": class }))?;
         let builds = found["builds"].as_array().unwrap();
         println!("{class}: {} builds, failed {:?}", builds.len(), found["failed"]);
-        for b in builds {
-            println!(
-                "  [{}] {} / {} ({}) {} points {}",
-                b["source"].as_str().unwrap(),
-                b["guide"].as_str().unwrap(),
-                b["title"].as_str().unwrap(),
-                b["kind"].as_str().unwrap(),
-                b["order"].as_array().map_or(0, |o| o.len()),
-                b["unknown"]
-            );
+        for b in builds.iter().step_by(6) {
+            println!("  [{}] {} ({}) {} | {} | {}", b["source"], b["title"], b["kind"], b["split"], b["about"], b["link"]);
         }
+        assert!(builds.len() > 20, "{class}: too few builds");
+        assert!(builds.iter().all(|b| b["link"].as_str().is_some_and(|l| l.starts_with("https://"))));
     }
     let link = "//www.icy-veins.com/wow-forever/warrior-talent-calculator#tc-iiiiikkkkklllnnoooootnwwQppvvvxss11111334446yyqqqqq~70959-a8fe1dab";
     let decoded = icy_veins_link(&json!(link))?;

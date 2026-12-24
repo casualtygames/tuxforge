@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Find builds now lists Talents Forever's most popular community builds for each class (about 40 per class, sorted into leveling, PvE and PvP), each importable in one click.
+- Fixed: buttons that open a website or folder did nothing in the AppImage. The browser launcher inherited the AppImage's bundled libraries; programs on your system now start with a clean environment.
 - Find builds on the Talents page: look up ForeverTalent's published build for a class and import it in one click, or open any spec's Icy Veins leveling or endgame guide. Icy Veins calculator links import with the guide's exact leveling order.
 - Talent tooltips show each talent's description with its numbers for the current rank, plus the next rank's.
 - Talents now use Forever's real talent trees (467 talents, including Forever's new ones like Spearing Strike and Fingers of Frost), all named and with icons.

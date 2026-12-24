@@ -10,7 +10,7 @@ const FORMAT: &str = "foreverforge-addons";
 /// The user's Downloads folder, falling back to home.
 fn downloads() -> PathBuf {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    std::process::Command::new("xdg-user-dir")
+    host_command("xdg-user-dir")
         .arg("DOWNLOAD")
         .output()
         .ok()

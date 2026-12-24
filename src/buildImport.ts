@@ -150,6 +150,47 @@ export function encodeGameCode(
   return parts.length ? "v9_" + parts.join("-") : "";
 }
 
+/** A Talents Forever link: `talentsforever.com/<class>/<level>/<tree>-<tree>-<tree>-<version>`,
+ * one rank digit per talent in tier then column order, tabs in order. */
+function talentsForever(
+  url: URL,
+  trees: (ImportTree & { order?: number })[],
+  classes: ImportClass[],
+): Decoded {
+  const [, cls, , code] = url.pathname.split("/");
+  const c = classes.find((c) => slug(c.name) === cls);
+  const parts = code?.split("-") ?? [];
+  if (
+    !c ||
+    parts.length !== 4 ||
+    !parts.slice(0, 3).every((p) => /^\d*$/.test(p))
+  )
+    throw new Error("That isn't a Talents Forever build link");
+  const own = trees
+    .filter((t) => t.class === c.id)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const ranks = new Map<number, number>();
+  parts.slice(0, 3).forEach((digits, i) => {
+    const talents = [...(own[i]?.talents ?? [])].sort(
+      (a, b) => a.tier - b.tier || a.column - b.column,
+    );
+    if (digits.length > talents.length)
+      throw new Error("This build doesn't match your game's talent trees");
+    [...digits].forEach((d, j) => {
+      const r = Number(d);
+      if (r > talents[j].ranks)
+        throw new Error("This build doesn't match your game's talent trees");
+      if (r) ranks.set(talents[j].id, r);
+    });
+  });
+  return {
+    source: "Talents Forever",
+    class: c.id,
+    name: c.name + " build",
+    ranks,
+  };
+}
+
 /** Decodes a pasted link or code from a supported WoW Forever site. */
 export function decodeLink(
   text: string,
@@ -166,6 +207,7 @@ export function decodeLink(
   }
   const host = url.hostname.replace(/^www\./, "");
   if (host === "forevertalents.net") return foreverTalents(url, trees, classes);
+  if (host === "talentsforever.com") return talentsForever(url, trees, classes);
   if (host === "icy-veins.com") {
     if (!url.pathname.startsWith("/wow-forever/"))
       throw new Error("Only WoW Forever builds can be imported");
@@ -298,6 +340,10 @@ export const BUILD_SITES: { name: string; url: (cls: string) => string }[] = [
     name: "Icy Veins",
     url: (cls) =>
       "https://www.icy-veins.com/wow-forever/" + cls + "-talent-calculator",
+  },
+  {
+    name: "Talents Forever",
+    url: (cls) => "https://talentsforever.com/" + cls,
   },
   {
     name: "ForeverTalent",
