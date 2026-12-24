@@ -7,6 +7,7 @@ local nextPoint -- the next planned point, while there's a point to spend
 local upcomingPoint -- the next planned point, whether or not it can be taken yet
 local canSpend = false -- the panel only shows while this is true
 local placeGlow -- defined with the talent window glow below
+local schedule -- recounts shortly after a change
 local SHOWN = 4 -- upcoming points listed
 local FIRST_LEVEL = 10
 
@@ -96,16 +97,31 @@ end)
 
 -- Purchased ranks per talent node, and points spent in all, from the
 -- character's active talent loadout.
+-- While the game's talent window is open, its own working copy of the
+-- talents, which includes points clicked but not applied yet. Otherwise the
+-- applied talents.
+local function talentConfig()
+  local spells = _G.PlayerSpellsFrame
+  local window = spells and spells.TalentsFrame
+  if window and window:IsVisible() and window.GetConfigID then
+    local ok, config = pcall(window.GetConfigID, window)
+    if ok and config then return config end
+  end
+  local ok, config = pcall(C_ClassTalents.GetActiveConfigID)
+  return ok and config or nil
+end
+
 local function talents()
   if not (C_ClassTalents and C_Traits) then return nil end
-  local ok, config = pcall(C_ClassTalents.GetActiveConfigID)
-  if not ok or not config then return nil end
+  local config = talentConfig()
+  if not config then return nil end
   local ranks, spent = {}, 0
   local info = C_Traits.GetConfigInfo(config)
   for _, tree in ipairs(info and info.treeIDs or {}) do
     for _, node in ipairs(C_Traits.GetTreeNodes(tree) or {}) do
       local n = C_Traits.GetNodeInfo(config, node)
-      local r = n and (n.ranksPurchased or n.currentRank or 0) or 0
+      -- currentRank counts unapplied points, like the window's rank numbers.
+      local r = n and (n.currentRank or n.ranksPurchased or 0) or 0
       if r > 0 then
         ranks[node] = r
         spent = spent + r
@@ -216,13 +232,6 @@ for i = 1, 2 do
   ring:SetPoint("CENTER")
   rings[i] = ring
 end
-local pulse = glow:CreateAnimationGroup()
-pulse:SetLooping("BOUNCE")
-local fade = pulse:CreateAnimation("Alpha")
-fade:SetFromAlpha(1)
-fade:SetToAlpha(0.45)
-fade:SetDuration(0.6)
-
 -- A bobbing arrow above the talent.
 local arrow = glow:CreateTexture(nil, "OVERLAY")
 arrow:SetTexture("Interface\\Buttons\\UI-MicroStream-Yellow")
@@ -230,20 +239,17 @@ arrow:SetDesaturated(true)
 arrow:SetVertexColor(GLOW[1], GLOW[2], GLOW[3])
 arrow:SetSize(28, 28)
 arrow:SetPoint("BOTTOM", glow, "TOP", 0, 2)
--- Up then back down, repeated: a bouncing translation snaps at the end of
--- each loop, so the two halves are separate smooth steps.
-local bob = arrow:CreateAnimationGroup()
-bob:SetLooping("REPEAT")
-local up = bob:CreateAnimation("Translation")
-up:SetOffset(0, 6)
-up:SetDuration(0.45)
-up:SetOrder(1)
-up:SetSmoothing("IN_OUT")
-local down = bob:CreateAnimation("Translation")
-down:SetOffset(0, -6)
-down:SetDuration(0.45)
-down:SetOrder(2)
-down:SetSmoothing("IN_OUT")
+
+-- The pulse and the bob follow a sine wave, set every frame while the glow
+-- is shown. Looping animation groups snap back when they restart, which
+-- showed as the arrow jumping.
+local clock = 0
+glow:SetScript("OnUpdate", function(_, elapsed)
+  clock = clock + elapsed
+  local wave = (math.sin(clock * 5) + 1) / 2 -- 0..1, about 0.8 cycles a second
+  for _, ring in ipairs(rings) do ring:SetAlpha(0.45 + 0.55 * wave) end
+  arrow:SetPoint("BOTTOM", glow, "TOP", 0, 2 + 6 * wave)
+end)
 
 local function talentsFrame()
   local spells = _G.PlayerSpellsFrame
@@ -257,8 +263,6 @@ function placeGlow()
     and talents:GetTalentButtonByNodeID(nextPoint.node)
   if not button or not button:IsVisible() then
     glow:Hide()
-    pulse:Stop()
-    bob:Stop()
     return
   end
   local size = math.max(button:GetWidth(), button:GetHeight())
@@ -269,8 +273,16 @@ function placeGlow()
   rings[1]:SetSize(size * 2.1, size * 2.1)
   rings[2]:SetSize(size * 1.8, size * 1.8)
   glow:Show()
-  if not pulse:IsPlaying() then pulse:Play() end
-  if not bob:IsPlaying() then bob:Play() end
+end
+
+local pending = false
+function schedule()
+  if pending then return end
+  pending = true
+  C_Timer.After(0.05, function()
+    pending = false
+    update()
+  end)
 end
 
 -- The talent window loads on demand; hook it once it exists.
@@ -279,27 +291,18 @@ local function hookTalents()
   local talents = _G.PlayerSpellsFrame and PlayerSpellsFrame.TalentsFrame
   if hooked or not talents then return end
   hooked = true
-  talents:HookScript("OnShow", function() C_Timer.After(0, placeGlow) end)
-  talents:HookScript("OnHide", placeGlow)
+  -- Recount on every change the window shows, applied or not.
+  talents:HookScript("OnShow", schedule)
+  talents:HookScript("OnHide", schedule)
   if EventRegistry then
-    EventRegistry:RegisterCallback("TalentFrameBase.ButtonsUpdated", placeGlow, glow)
-    EventRegistry:RegisterCallback("TalentFrameBase.ConfigUpdated", placeGlow, glow)
+    EventRegistry:RegisterCallback("TalentFrameBase.ButtonsUpdated", schedule, glow)
+    EventRegistry:RegisterCallback("TalentFrameBase.ConfigUpdated", schedule, glow)
   end
-end
-
-local pending = false
-local function schedule()
-  if pending then return end
-  pending = true
-  C_Timer.After(0.3, function()
-    pending = false
-    update()
-  end)
 end
 
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
-for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "ACTIVE_COMBAT_CONFIG_CHANGED", "PLAYER_TALENT_UPDATE" }) do
+for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "TRAIT_NODE_CHANGED_PARTIAL", "TRAIT_TREE_CURRENCY_INFO_UPDATED", "ACTIVE_COMBAT_CONFIG_CHANGED", "PLAYER_TALENT_UPDATE" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
 frame:RegisterEvent("ADDON_LOADED")
