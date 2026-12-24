@@ -192,17 +192,37 @@ end
 local glow = CreateFrame("Frame", nil, UIParent)
 glow:Hide()
 glow:SetFrameStrata("HIGH")
-local ring = glow:CreateTexture(nil, "OVERLAY")
-ring:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-ring:SetBlendMode("ADD")
-ring:SetVertexColor(0.2, 1, 0.3)
-ring:SetPoint("CENTER")
+-- Cyan, a colour the talent window doesn't use (green means available,
+-- gold maxed, grey locked). Two layers for a stronger glow.
+local GLOW = { 0.15, 0.85, 1 }
+local rings = {}
+for i = 1, 2 do
+  local ring = glow:CreateTexture(nil, "OVERLAY")
+  ring:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  ring:SetBlendMode("ADD")
+  ring:SetVertexColor(GLOW[1], GLOW[2], GLOW[3])
+  ring:SetPoint("CENTER")
+  rings[i] = ring
+end
 local pulse = glow:CreateAnimationGroup()
 pulse:SetLooping("BOUNCE")
 local fade = pulse:CreateAnimation("Alpha")
 fade:SetFromAlpha(1)
-fade:SetToAlpha(0.35)
-fade:SetDuration(0.7)
+fade:SetToAlpha(0.45)
+fade:SetDuration(0.6)
+
+-- A bobbing arrow above the talent.
+local arrow = glow:CreateTexture(nil, "OVERLAY")
+arrow:SetTexture("Interface\\Buttons\\UI-MicroStream-Yellow")
+arrow:SetDesaturated(true)
+arrow:SetVertexColor(GLOW[1], GLOW[2], GLOW[3])
+arrow:SetSize(28, 28)
+arrow:SetPoint("BOTTOM", glow, "TOP", 0, 2)
+local bob = arrow:CreateAnimationGroup()
+bob:SetLooping("BOUNCE")
+local move = bob:CreateAnimation("Translation")
+move:SetOffset(0, 6)
+move:SetDuration(0.5)
 
 local function talentsFrame()
   local spells = _G.PlayerSpellsFrame
@@ -217,6 +237,7 @@ function placeGlow()
   if not button or not button:IsVisible() then
     glow:Hide()
     pulse:Stop()
+    bob:Stop()
     return
   end
   local size = math.max(button:GetWidth(), button:GetHeight())
@@ -224,9 +245,11 @@ function placeGlow()
   glow:SetPoint("CENTER", button, "CENTER")
   glow:SetSize(size, size)
   glow:SetFrameLevel(button:GetFrameLevel() + 10)
-  ring:SetSize(size * 1.9, size * 1.9)
+  rings[1]:SetSize(size * 2.1, size * 2.1)
+  rings[2]:SetSize(size * 1.8, size * 1.8)
   glow:Show()
   if not pulse:IsPlaying() then pulse:Play() end
+  if not bob:IsPlaying() then bob:Play() end
 end
 
 -- The talent window loads on demand; hook it once it exists.
