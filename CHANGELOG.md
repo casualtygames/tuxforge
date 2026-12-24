@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Talents now use Forever's real talent trees (467 talents, including Forever's new ones like Spearing Strike and Fingers of Frost), all named and with icons.
+- Import builds from ForeverTalent links and the game's own v9_ build codes, and copy any build as a v9_ code. Imported builds get an automatic leveling order. Buttons open WoW Forever build pages on Icy Veins, ForeverTalent and Forever Calc.
 - ForeverForge remembers its window size and whether it was maximized, and its position where the desktop allows it.
 - New Talents page: plan builds for every class on Forever's own talent trees, read straight from your installed game so they always match your version, with the game's icons, tree artwork and prerequisite arrows. Set your level to see what to take next, save several builds per class, and share them with build codes.
 - Beta and alpha releases per addon: choose which releases each addon updates to. Addons that only publish betas (like RushForever) now say so, with a button to allow them, instead of an error.

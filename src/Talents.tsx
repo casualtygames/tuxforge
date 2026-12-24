@@ -1,6 +1,22 @@
 import { useEffect, useState } from "react";
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { Plus, Trash2, Copy, ClipboardPaste, RotateCcw } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Copy,
+  ClipboardPaste,
+  RotateCcw,
+  ExternalLink,
+} from "lucide-react";
+import {
+  decodeLink,
+  autoOrder,
+  BUILD_SITES,
+  slug,
+  prereqsMet,
+  encodeGameCode,
+  type Prereq,
+} from "./buildImport";
 
 type Talent = {
   id: number;
@@ -10,7 +26,9 @@ type Talent = {
   ranks: number;
   icon: number;
   spells: number[];
-  requires: { id: number; rank: number }[];
+  requires: Prereq[];
+  /** The classic talent this replaces, for converting older builds. */
+  legacy?: number | null;
 };
 type Tree = {
   id: number;
@@ -18,6 +36,8 @@ type Tree = {
   class: number;
   order: number;
   icon: number;
+  /** The tab's skill line, used by in-game build codes. */
+  skill: number;
   talents: Talent[];
 };
 type Data = {
@@ -63,7 +83,7 @@ function firstInvalid(order: number[], trees: Tree[]) {
     const r = rank.get(t.id) ?? 0;
     if (r >= t.ranks) return i;
     if ((spent.get(tree.id) ?? 0) < t.tier * 5) return i;
-    if (t.requires.some((q) => (rank.get(q.id) ?? 0) < q.rank)) return i;
+    if (!prereqsMet(t.requires, (id) => rank.get(id) ?? 0)) return i;
     rank.set(t.id, r + 1);
     spent.set(tree.id, (spent.get(tree.id) ?? 0) + 1);
   }
@@ -101,6 +121,29 @@ export function Talents({ enabled }: { enabled: boolean }) {
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, [enabled]);
+  // Builds saved before Forever's own trees were read use classic talent
+  // IDs; convert them to the matching Forever talents.
+  useEffect(() => {
+    if (!data) return;
+    const current = new Set(
+      data.trees.flatMap((t) => t.talents.map((x) => x.id)),
+    );
+    const legacy = new Map<number, number>();
+    for (const tree of data.trees)
+      for (const t of tree.talents) if (t.legacy) legacy.set(t.legacy, t.id);
+    let changed = false;
+    const next = builds.map((b) => {
+      if (b.order.every((id) => current.has(id))) return b;
+      changed = true;
+      return {
+        ...b,
+        order: b.order.map((id) =>
+          current.has(id) ? id : (legacy.get(id) ?? id),
+        ),
+      };
+    });
+    if (changed) save(next);
+  }, [data]);
   function save(next: Build[]) {
     localStorage.setItem("builds", JSON.stringify(next));
     keep(next);
@@ -177,22 +220,42 @@ export function Talents({ enabled }: { enabled: boolean }) {
     setCode(text);
     navigator.clipboard?.writeText(text).catch(() => {});
   }
+  /** Our own FFB1 code, or a link from a WoW Forever talent site. */
+  function decode(raw: string) {
+    if (raw.startsWith(CODE)) {
+      const v = JSON.parse(atob(raw.slice(CODE.length)));
+      return {
+        name: String(v.n || "Imported build"),
+        class: Number(v.c),
+        order: (v.o as unknown[]).map(Number),
+        auto: false,
+      };
+    }
+    const d = decodeLink(raw, data!.trees, data!.classes);
+    const order = autoOrder(
+      d.ranks,
+      data!.trees.filter((t) => t.class === d.class),
+    );
+    if (!order) throw new Error("That build breaks Forever's talent rules");
+    return { name: d.name, class: d.class, order, auto: true };
+  }
   function importCode() {
     setNote("");
     try {
-      const raw = importing.trim();
-      if (!raw.startsWith(CODE)) throw new Error();
-      const v = JSON.parse(atob(raw.slice(CODE.length)));
-      const order = (v.o as unknown[]).map(Number);
-      const own = data!.trees.filter((t) => t.class === Number(v.c));
-      if (!own.length || firstInvalid(order, own) !== -1)
+      const v = decode(importing.trim());
+      const own = data!.trees.filter((t) => t.class === v.class);
+      if (!own.length || firstInvalid(v.order, own) !== -1)
         throw new Error("Doesn't fit this game version's talents");
       const b = {
         id: Date.now().toString(36),
-        name: String(v.n || "Imported build").slice(0, 60),
-        class: Number(v.c),
-        order,
+        name: v.name.slice(0, 60),
+        class: v.class,
+        order: v.order,
       };
+      if (v.auto)
+        setNote(
+          "Imported. The site doesn't record the order points were taken, so a leveling order was made: main tree first, lower tiers first. Rearrange it by removing and re-adding points.",
+        );
       save([...builds, b]);
       chooseClass(b.class);
       localStorage.setItem("talentclass", String(b.class));
@@ -201,9 +264,9 @@ export function Talents({ enabled }: { enabled: boolean }) {
       setImporting("");
     } catch (e) {
       setNote(
-        "That isn't a ForeverForge build code" +
-          (e instanceof Error && e.message ? ": " + e.message : "") +
-          ".",
+        (e instanceof Error && e.message
+          ? e.message
+          : "That isn't a build code or link") + ".",
       );
     }
   }
@@ -279,6 +342,18 @@ export function Talents({ enabled }: { enabled: boolean }) {
               Copy code
             </button>
             <button
+              disabled={!order.length}
+              title="The build code format the game and talent sites use (final ranks only)"
+              onClick={() => {
+                const text = encodeGameCode(rank, trees);
+                setCode(text);
+                navigator.clipboard?.writeText(text).catch(() => {});
+              }}
+            >
+              <Copy />
+              Copy game code
+            </button>
+            <button
               onClick={() => {
                 if (window.confirm("Delete " + build.name + "?"))
                   save(builds.filter((b) => b.id !== build.id));
@@ -305,7 +380,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         <label className="flex-1">
           <input
             className="text-xs"
-            placeholder="Paste a ForeverForge build code to import it"
+            placeholder="Paste a build: a ForeverForge code, an in-game v9_ code, or a ForeverTalent link"
             value={importing}
             onChange={(e) => setImporting(e.target.value)}
           />
@@ -314,6 +389,29 @@ export function Talents({ enabled }: { enabled: boolean }) {
           <ClipboardPaste />
           Import
         </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 mb-4 text-sm">
+        <span className="text-zinc-400">
+          Find {data.classes.find((c) => c.id === cls)?.name} builds:
+        </span>
+        {BUILD_SITES.map((s) => (
+          <button
+            key={s.name}
+            className="chip"
+            onClick={() =>
+              invoke("execute", {
+                action: "open_url",
+                args: s.url(
+                  slug(data.classes.find((c) => c.id === cls)?.name ?? ""),
+                ),
+                progress: new Channel(),
+              }).catch(() => {})
+            }
+          >
+            <ExternalLink />
+            {s.name}
+          </button>
+        ))}
       </div>
       {note && <p className="text-orange-300 mb-3">{note}</p>}
       <div className="flex items-center justify-between mb-3">
@@ -391,7 +489,8 @@ export function Talents({ enabled }: { enabled: boolean }) {
                   {tree.talents.flatMap((t) =>
                     t.requires.map((q) => {
                       const p = talentOf.get(q.id);
-                      if (!p) return null;
+                      // Links from lower rows are alternatives, not drawn.
+                      if (!p || p.tier > t.tier) return null;
                       const a = at(p),
                         b = at(t),
                         half = ICON / 2 + 3,
@@ -437,7 +536,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
                   const r = rank.get(t.id) ?? 0;
                   const open =
                     points >= t.tier * 5 &&
-                    t.requires.every((q) => (rank.get(q.id) ?? 0) >= q.rank);
+                    prereqsMet(t.requires, (id) => rank.get(id) ?? 0);
                   const state =
                     r === t.ranks
                       ? "maxed"
@@ -493,16 +592,34 @@ export function Talents({ enabled }: { enabled: boolean }) {
                             Requires {tip.tier * 5} points in {tree.name}
                           </p>
                         )}
-                        {tip.requires.map((q) => {
-                          const p = talentOf.get(q.id);
-                          const ok = (rank.get(q.id) ?? 0) >= q.rank;
-                          return (
-                            <p key={q.id} className={ok ? "" : "bad"}>
-                              Requires {q.rank} point{q.rank > 1 ? "s" : ""} in{" "}
-                              {p ? nameOf(p) : "?"}
-                            </p>
+                        {tip.requires
+                          .filter((q) => !q.any)
+                          .map((q) => {
+                            const p = talentOf.get(q.id);
+                            const ok = (rank.get(q.id) ?? 0) >= q.rank;
+                            return (
+                              <p key={q.id} className={ok ? "" : "bad"}>
+                                Requires {q.rank} point{q.rank > 1 ? "s" : ""}{" "}
+                                in {p ? nameOf(p) : "?"}
+                              </p>
+                            );
+                          })}
+                        {(() => {
+                          const any = tip.requires.filter((q) => q.any);
+                          if (!any.length) return null;
+                          const ok = any.some(
+                            (q) => (rank.get(q.id) ?? 0) >= q.rank,
                           );
-                        })}
+                          const list = any
+                            .map((q) => {
+                              const p = talentOf.get(q.id);
+                              return q.rank + " in " + (p ? nameOf(p) : "?");
+                            })
+                            .join(" or ");
+                          return (
+                            <p className={ok ? "" : "bad"}>Requires {list}</p>
+                          );
+                        })()}
                         {due >= 0 && (
                           <p className="when">
                             First point at level {FIRST_LEVEL + due}

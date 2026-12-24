@@ -15,6 +15,30 @@ const SPELL_MISC: u32 = 1003144;
 /// INV_Misc_QuestionMark, for talents without a readable icon.
 const UNKNOWN_ICON: u32 = 134400;
 const SPELL_MISC_LAYOUT: u32 = 0x434B3607;
+// Forever's talent trees use the Trait system: nodes on a grid, grouped
+// into one node group per talent tab.
+const TRAIT_NODE: u32 = 4420297;
+const TRAIT_NODE_ENTRY: u32 = 4420298;
+const TRAIT_GROUP_X_NODE: u32 = 4420302;
+const TRAIT_NODE_X_ENTRY: u32 = 4420304;
+const TRAIT_EDGE: u32 = 4420308;
+const TRAIT_DEFINITION: u32 = 4420327;
+const TRAIT_GROUP_DISPLAY: u32 = 7935808;
+const TRAIT_LAYOUTS: [(u32, u32); 7] = [
+    (TRAIT_NODE, 0xA01A518A),
+    (TRAIT_NODE_ENTRY, 0x733B015D),
+    (TRAIT_GROUP_X_NODE, 0xB9288EB8),
+    (TRAIT_NODE_X_ENTRY, 0x802ED455),
+    (TRAIT_EDGE, 0x907C9B77),
+    (TRAIT_DEFINITION, 0x060A9F4C),
+    (TRAIT_GROUP_DISPLAY, 0x75AEB7FD),
+];
+/// Node positions: columns 600 apart, tabs side by side 4000 apart, tiers
+/// 600 apart from the top row.
+const GRID: f64 = 600.0;
+const TAB_WIDTH: i64 = 4000;
+const LEFT: i64 = 1020;
+const TOP: i64 = 2130;
 /// Interface/TalentFrame/<background>-TopLeft, -TopRight, -BottomLeft and
 /// -BottomRight textures (file IDs from the community listfile).
 const BACKGROUNDS: [(&str, [u32; 4]); 27] = [
@@ -135,7 +159,13 @@ pub fn load(base: &Path) -> Result<Value> {
         .filter_map(|(id, k)| Some((*name_of.get(&id)?, k)))
         .collect();
 
-    let files = storage.files(&[TALENT, TALENT_TAB, SPELL_NAME, CHR_CLASSES, SPELL_MISC])?;
+    let mut ids = vec![TALENT, TALENT_TAB, SPELL_NAME, CHR_CLASSES, SPELL_MISC];
+    ids.extend(TRAIT_LAYOUTS.iter().map(|(id, _)| *id));
+    let files = storage.files(&ids)?;
+    let trait_table = |id: u32| {
+        let layout = TRAIT_LAYOUTS.iter().find(|(f, _)| *f == id).map(|(_, l)| *l);
+        table(&files, id, layout)
+    };
     let talents = table(&files, TALENT, Some(TALENT_LAYOUT))?;
     let tabs = table(&files, TALENT_TAB, Some(TALENT_TAB_LAYOUT))?;
     let classes = table(&files, CHR_CLASSES, Some(CHR_CLASSES_LAYOUT))?;
@@ -173,53 +203,133 @@ pub fn load(base: &Path) -> Result<Value> {
             })
         })
         .collect();
-    // Talent: TierID 1, ColumnIndex 3, TabID 4, SpellRank 11,
-    // PrereqTalent 12, PrereqRank 13 (zero-based rank).
-    let mut by_tab: BTreeMap<u32, Vec<Value>> = BTreeMap::new();
+    // The classic Talent table still names each classic talent's tab, which
+    // ties Forever's trees to a class, a tab name and its artwork. Its IDs
+    // are kept as "legacy" so builds saved with them can be converted.
+    let mut classic: HashMap<u32, (u32, u32)> = HashMap::new(); // spell -> (tab, talent)
     for r in &talents.rows {
-        let ranks: Vec<u32> = r.vals[11].iter().copied().filter(|s| *s != 0).collect();
-        if ranks.is_empty() {
-            continue;
+        if let Some(first) = r.vals[11].iter().find(|s| **s != 0) {
+            classic.insert(*first, (r.get(4), r.id));
         }
-        let name = ranks.iter().find_map(|s| spell.get(s).filter(|n| !n.is_empty()));
-        let icon = ranks.iter().find_map(|s| icon_of.get(s)).copied().unwrap_or(UNKNOWN_ICON);
-        wanted.push(icon);
-        let requires = r.vals[12]
-            .iter()
-            .zip(&r.vals[13])
-            .filter(|(t, _)| **t != 0)
-            .map(|(t, rank)| json!({"id": t, "rank": rank + 1}))
-            .collect::<Vec<_>>();
-        by_tab.entry(r.get(4)).or_default().push(json!({
-            "id": r.id,
-            "name": name,
-            "tier": r.get(1),
-            "column": r.get(3),
-            "ranks": ranks.len(),
-            "icon": icon,
-            "spells": ranks,
-            "requires": requires,
-        }));
     }
-    // TalentTab: Name_lang 0, OrderIndex 3, ClassMask 5.
-    let mut trees: Vec<Value> = tabs
+    let tab_info: HashMap<u32, (String, String, u32)> = tabs
         .rows
         .iter()
-        .filter(|r| r.get(5) != 0)
         .map(|r| {
-            let mut list = by_tab.remove(&r.id).unwrap_or_default();
-            list.sort_by_key(|t| (t["tier"].as_u64(), t["column"].as_u64()));
-            json!({
-                "id": r.id,
-                "name": tabs.string(r, 0).unwrap_or_default(),
-                "class": r.get(5).trailing_zeros() + 1,
-                "order": r.get(3),
-                "icon": r.get(7),
-                "background": tabs.string(r, 1).unwrap_or_default(),
-                "talents": list,
-            })
+            (
+                r.id,
+                (
+                    tabs.string(r, 0).unwrap_or_default(),
+                    tabs.string(r, 1).unwrap_or_default(),
+                    r.get(5).trailing_zeros() + 1,
+                ),
+            )
         })
         .collect();
+    // TraitNode: ID 0, PosX 2, PosY 3. TraitNodeEntry: ID 0, Definition 1,
+    // MaxRanks 2. TraitDefinition: OverrideName 0, ID 3, SpellID 4,
+    // OverrideIcon 5. Group x node: group 1, node 2. Node x entry: node 1,
+    // entry 2, index 3. Edge: left 2, right 3. Group display: group 0,
+    // skill line 1, order 2.
+    let nodes = trait_table(TRAIT_NODE)?;
+    let entries = trait_table(TRAIT_NODE_ENTRY)?;
+    let defs = trait_table(TRAIT_DEFINITION)?;
+    let group_nodes = trait_table(TRAIT_GROUP_X_NODE)?;
+    let node_entries = trait_table(TRAIT_NODE_X_ENTRY)?;
+    let edges = trait_table(TRAIT_EDGE)?;
+    let display = trait_table(TRAIT_GROUP_DISPLAY)?;
+    let node_pos: HashMap<u32, (i64, i64)> = nodes
+        .rows
+        .iter()
+        .map(|r| (r.get(0), (r.get(2) as i32 as i64, r.get(3) as i32 as i64)))
+        .collect();
+    let entry_of: HashMap<u32, (u32, u32)> = entries.rows.iter().map(|r| (r.get(0), (r.get(1), r.get(2)))).collect();
+    let def_of: HashMap<u32, &casc::Row> = defs.rows.iter().map(|r| (r.get(3), r)).collect();
+    let mut first_entry: HashMap<u32, (u32, u32)> = HashMap::new(); // node -> (index, entry)
+    for r in &node_entries.rows {
+        let (node, entry, index) = (r.get(1), r.get(2), r.get(3));
+        if first_entry.get(&node).is_none_or(|(i, _)| index < *i) {
+            first_entry.insert(node, (index, entry));
+        }
+    }
+    // Edge types: 0 only drawn, 2 "sufficient" (any one of them unlocks the
+    // talent), 3 "required" (all must be met).
+    let mut prereqs: HashMap<u32, Vec<(u32, bool)>> = HashMap::new();
+    for r in &edges.rows {
+        if matches!(r.get(4), 2 | 3) {
+            prereqs.entry(r.get(3)).or_default().push((r.get(2), r.get(4) == 2));
+        }
+    }
+    let mut members: HashMap<u32, Vec<u32>> = HashMap::new();
+    for r in &group_nodes.rows {
+        members.entry(r.get(1)).or_default().push(r.get(2));
+    }
+    // Max ranks per node, for prerequisites (which must be maxed).
+    let max_ranks = |node: u32| -> u32 {
+        first_entry.get(&node).and_then(|(_, e)| entry_of.get(e)).map_or(1, |(_, r)| *r)
+    };
+    let mut trees: Vec<Value> = vec![];
+    for d in &display.rows {
+        let (group, skill, order) = (d.get(0), d.get(1), d.get(2));
+        let mut list = vec![];
+        let mut votes: HashMap<u32, usize> = HashMap::new();
+        for node in members.get(&group).into_iter().flatten() {
+            let (Some((x, y)), Some((_, entry))) = (node_pos.get(node), first_entry.get(node)) else { continue };
+            let Some((def_id, ranks)) = entry_of.get(entry) else { continue };
+            let Some(def) = def_of.get(def_id) else { continue };
+            let spell_id = def.get(4);
+            let name = defs
+                .string(def, 0)
+                .filter(|n| !n.is_empty())
+                .or_else(|| spell.get(&spell_id).filter(|n| !n.is_empty()).cloned());
+            let icon = Some(def.get(5))
+                .filter(|i| *i != 0)
+                .or_else(|| icon_of.get(&spell_id).copied())
+                .unwrap_or(UNKNOWN_ICON);
+            wanted.push(icon);
+            let legacy = classic.get(&spell_id).map(|(tab, talent)| {
+                *votes.entry(*tab).or_default() += 1;
+                *talent
+            });
+            let column = (((x - LEFT).rem_euclid(TAB_WIDTH)) as f64 / GRID).round() as i64;
+            let tier = ((y - TOP) as f64 / GRID).round() as i64;
+            if !(0..4).contains(&column) || !(0..12).contains(&tier) {
+                continue;
+            }
+            let requires: Vec<Value> = prereqs
+                .get(node)
+                .into_iter()
+                .flatten()
+                .map(|(p, any)| json!({"id": p, "rank": max_ranks(*p), "any": any}))
+                .collect();
+            list.push(json!({
+                "id": node,
+                "name": name,
+                "tier": tier,
+                "column": column,
+                "ranks": ranks,
+                "icon": icon,
+                "spells": [spell_id],
+                "requires": requires,
+                "legacy": legacy,
+            }));
+        }
+        list.sort_by_key(|t| (t["tier"].as_u64(), t["column"].as_u64()));
+        // The classic tab most of this tree's talents come from.
+        let Some((tab, _)) = votes.into_iter().max_by_key(|(_, n)| *n) else { continue };
+        let Some((name, background, class)) = tab_info.get(&tab) else { continue };
+        let tab_icon = tabs.rows.iter().find(|r| r.id == tab).map_or(0, |r| r.get(7));
+        trees.push(json!({
+            "id": group,
+            "skill": skill,
+            "name": name,
+            "class": class,
+            "order": order,
+            "icon": tab_icon,
+            "background": background,
+            "talents": list,
+        }));
+    }
     trees.sort_by_key(|t| (t["class"].as_u64(), t["order"].as_u64()));
     wanted.extend(trees.iter().filter_map(|t| t["icon"].as_u64().map(|i| i as u32)));
     wanted.sort();
@@ -281,6 +391,6 @@ fn live_talents() -> Result<()> {
     if let Ok(out) = std::env::var("FOREVERFORGE_TALENTS_OUT") {
         std::fs::write(out, v.to_string())?;
     }
-    assert!(talents > 400 && unnamed <= 13);
+    assert!(talents > 450 && unnamed <= 20);
     Ok(())
 }

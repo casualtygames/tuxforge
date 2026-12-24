@@ -32,7 +32,9 @@ Each mapped addon has a **Releases** setting: stable only (the default), beta an
 
 ## Talents
 
-The Talents page reads Forever's talent trees from the installed client's local data (`World of Warcraft/Data`, read-only): the TalentTab, Talent, SpellName and ChrClasses tables, plus the client's cached hotfixes. Some talent names are stored encrypted until the game releases their keys. Those talents still appear as "Unrevealed talent" with their correct position, ranks and requirements. The planner follows the game's rules (51 points, 5 per tier, prerequisites) and records the order points are spent, one per level from 10. Builds are kept on this computer and can be shared as `FFB1.` build codes.
+The Talents page reads Forever's talent trees from the installed client's local data (`World of Warcraft/Data`, read-only). Forever builds its trees with the Trait tables: TraitNode positions on a grid, TraitNodeGroupDisplayInfo for the 27 tabs and their skill lines, TraitNodeEntry/TraitDefinition for ranks, spells, names and icons, and TraitEdge for prerequisites. Type-2 edges mean any one prerequisite unlocks the talent; type-3 edges are all required. Tab names, classes and artwork come from the classic TalentTab table. The planner follows the game's rules (51 points, 5 per tier, prerequisites maxed) and records the order points are spent, one per level from 10.
+
+Builds are kept on this computer. They can be shared as `FFB1.` codes, which keep the spend order, or as the game's `v9_<skill line>.<ranks>[-…]` codes, which hold final ranks with one digit per talent in tier-then-column order. Import accepts both, plus ForeverTalent share links (decoded locally, never fetched). Imports without a spend order get one generated: main tree first, lower tiers first. Find-builds buttons open WoW Forever pages on Icy Veins, ForeverTalent and Forever Calc in the browser.
 
 ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
 

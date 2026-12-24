@@ -44,6 +44,24 @@ fn run(
     if action == "selfupdate" {
         return selfupdate::install();
     }
+    if action == "open_url" {
+        // Opens a WoW Forever build site in the user's browser.
+        let url = reqwest::Url::parse(args.as_str().context("Missing link")?)?;
+        let host = url.host_str().unwrap_or("").trim_start_matches("www.");
+        ensure!(
+            url.scheme() == "https"
+                && ["icy-veins.com", "forevertalents.net", "forevercalc.com"].contains(&host),
+            "Not a build site"
+        );
+        std::process::Command::new("xdg-open")
+            .arg(url.as_str())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("Could not open a browser")?;
+        return Ok(Value::Null);
+    }
     if action == "reveal" {
         // Opens the folder holding an exported addon list.
         let file = PathBuf::from(args.as_str().context("Missing file")?);
