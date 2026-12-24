@@ -63,6 +63,29 @@ fn run(
     if action == "version" {
         return Ok(json!(selfupdate::current()));
     }
+    if action == "browse" {
+        // Opens CurseForge's own site search in the user's browser.
+        let query = args.as_str().context("Missing search")?.trim();
+        ensure!(!query.is_empty() && query.len() <= 200, "Invalid search");
+        let url = reqwest::Url::parse_with_params(
+            "https://www.curseforge.com/wow/search",
+            &[
+                ("class", "addons"),
+                ("page", "1"),
+                ("pageSize", "20"),
+                ("sortBy", "relevancy"),
+                ("search", query),
+            ],
+        )?;
+        std::process::Command::new("xdg-open")
+            .arg(url.as_str())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("Could not open a browser")?;
+        return Ok(Value::Null);
+    }
     if action == "key" {
         api::secret(Some(args.as_str().context("Missing key")?.into()))?;
         return Ok(Value::Null);
@@ -138,22 +161,11 @@ fn game_info(g: game::Game) -> Value {
 #[tauri::command]
 async fn execute(
     app: tauri::AppHandle,
-    webview: tauri::Webview,
     action: String,
     args: Value,
     // Long operations report {done, total, name} here; others ignore it.
     progress: tauri::ipc::Channel<Value>,
 ) -> Result<Value, String> {
-    // Only the app's own page may run actions; the CurseForge browser window
-    // shows a remote site and must never reach them.
-    if webview.label() != "main" {
-        return Err("Not allowed".into());
-    }
-    if action == "cfbrowser" {
-        return cfbrowser(app, &args, progress)
-            .await
-            .map_err(|e| format!("{e:#}"));
-    }
     if action == "restart" {
         // Starts the binary now on disk, such as one selfupdate installed.
         app.restart();
@@ -172,90 +184,6 @@ async fn execute(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-/// Hosts the CurseForge browser window may navigate to: the site itself and
-/// Cloudflare's browser check.
-fn curseforge_host(url: &tauri::Url) -> bool {
-    url.scheme() == "about"
-        || (url.scheme() == "https"
-            && url.host_str().is_some_and(|h| {
-                h == "curseforge.com" || h.ends_with(".curseforge.com") || h == "challenges.cloudflare.com"
-            }))
-}
-/// The canonical project URL when `url` is an addon page.
-fn addon_page(url: &tauri::Url) -> Option<String> {
-    if url.host_str() != Some("www.curseforge.com") {
-        return None;
-    }
-    let mut parts = url.path_segments()?;
-    let (game, kind, slug) = (parts.next()?, parts.next()?, parts.next()?);
-    (game == "wow"
-        && kind == "addons"
-        && !slug.is_empty()
-        && slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-    .then(|| format!("https://www.curseforge.com/wow/addons/{slug}"))
-}
-/// Opens (or reuses) a window showing CurseForge's search, which the user
-/// browses themselves. Each addon page they open is reported over
-/// `progress` as {url}; returns when the window closes. Remote content gets
-/// no IPC (see the label check in execute) and can't download files.
-async fn cfbrowser(
-    app: tauri::AppHandle,
-    args: &Value,
-    progress: tauri::ipc::Channel<Value>,
-) -> Result<Value> {
-    const LABEL: &str = "curseforge";
-    let query = args["query"].as_str().unwrap_or("").trim();
-    ensure!(query.len() <= 200, "Invalid search");
-    let url = if query.is_empty() {
-        tauri::Url::parse("https://www.curseforge.com/wow/search?class=addons")?
-    } else {
-        tauri::Url::parse_with_params(
-            "https://www.curseforge.com/wow/search",
-            &[("class", "addons"), ("sortBy", "relevancy"), ("search", query)],
-        )?
-    };
-    if let Some(w) = app.get_webview_window(LABEL) {
-        // Already open: its first caller is still watching it.
-        w.navigate(url)?;
-        w.set_focus().ok();
-        return Ok(Value::Null);
-    }
-    tauri::WebviewWindowBuilder::new(&app, LABEL, tauri::WebviewUrl::External(url))
-        .title("CurseForge · ForeverForge")
-        .inner_size(1150.0, 820.0)
-        .on_navigation(curseforge_host)
-        .on_download(|_, _| false)
-        .build()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut last = String::new();
-        while let Some(w) = app.get_webview_window(LABEL) {
-            if let Some(page) = w.url().ok().as_ref().and_then(addon_page) {
-                if page != last {
-                    let _ = progress.send(json!({ "url": page }));
-                    last = page;
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(400));
-        }
-    })
-    .await?;
-    Ok(Value::Null)
-}
-#[test]
-fn curseforge_window_rules() {
-    let u = |s: &str| tauri::Url::parse(s).unwrap();
-    assert!(curseforge_host(&u("https://www.curseforge.com/wow/search?search=x")));
-    assert!(curseforge_host(&u("https://challenges.cloudflare.com/x")));
-    assert!(!curseforge_host(&u("http://www.curseforge.com/")));
-    assert!(!curseforge_host(&u("https://curseforge.com.evil.example/")));
-    assert!(!curseforge_host(&u("https://example.com/")));
-    assert_eq!(
-        addon_page(&u("https://www.curseforge.com/wow/addons/plater-nameplates/files?x=1")).as_deref(),
-        Some("https://www.curseforge.com/wow/addons/plater-nameplates")
-    );
-    assert_eq!(addon_page(&u("https://www.curseforge.com/wow/search?search=x")), None);
-    assert_eq!(addon_page(&u("https://www.curseforge.com/minecraft/mc-mods/jei")), None);
 }
 fn main() {
     tauri::Builder::default()
