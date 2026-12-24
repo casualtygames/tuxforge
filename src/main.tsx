@@ -47,9 +47,12 @@ function Confirm({
   onCancel,
   onConfirm,
   children,
+  restore = false,
 }: {
   title: string;
   action: string;
+  /** A restore rather than a deletion: different icon and button. */
+  restore?: boolean;
   busy: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -69,7 +72,11 @@ function Confirm({
         onKeyDown={(e) => e.key === "Escape" && onCancel()}
       >
         <h2 id="confirm-title" className="flex items-center gap-2">
-          <Trash2 className="text-red-400" />
+          {restore ? (
+            <RotateCcw className="text-orange-300" />
+          ) : (
+            <Trash2 className="text-red-400" />
+          )}
           {title}
         </h2>
         {children}
@@ -78,8 +85,12 @@ function Confirm({
           <button autoFocus onClick={onCancel}>
             Cancel
           </button>
-          <button className="danger" disabled={busy} onClick={onConfirm}>
-            <Trash2 />
+          <button
+            className={restore ? "primary" : "danger"}
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {restore ? <RotateCcw /> : <Trash2 />}
             {action}
           </button>
         </div>
@@ -109,6 +120,7 @@ type Library = {
   path: string;
   addons: Addon[];
   history: Backup[];
+  settings?: { id: string; size: number }[];
   game?: Game;
 };
 type FileInfo = {
@@ -182,6 +194,11 @@ function App() {
     [open, expand] = useState(""),
     [doomed, condemn] = useState<Backup>(),
     [leaving, abandon] = useState<Addon>(),
+    [settingsAction, confirmSettings] = useState<{
+      id: string;
+      size: number;
+      restore: boolean;
+    }>(),
     [progress, track] = useState<Progress>(),
     [checkedAt, stamp] = useState(saved()?.at),
     [showFailed, toggleFailed] = useState(false);
@@ -209,6 +226,9 @@ function App() {
         "uninstall",
         "link",
         "unlink",
+        "settings_backup",
+        "settings_restore",
+        "settings_delete",
       ].includes(action)
     )
       verified(undefined);
@@ -277,7 +297,16 @@ function App() {
       } else if (action === "unlink" && check) {
         const { [args as string]: _, ...rest } = check.results;
         verified({ ...check, results: rest });
-      } else if (!["delete", "prune", "unlink"].includes(action))
+      } else if (
+        ![
+          "delete",
+          "prune",
+          "unlink",
+          "settings_backup",
+          "settings_restore",
+          "settings_delete",
+        ].includes(action)
+      )
         verified(undefined);
       set(data);
       edit(data.path);
@@ -288,6 +317,12 @@ function App() {
         go(0);
         say("Installed " + plan?.folder + ". Restart WoW to load the addon.");
       } else if (action === "delete") say("Backup deleted.");
+      else if (action === "settings_backup") say("Saved settings backed up.");
+      else if (action === "settings_restore")
+        say(
+          "Saved settings restored. Your previous settings were backed up first.",
+        );
+      else if (action === "settings_delete") say("Settings backup deleted.");
       else if (action === "prune") {
         if (data.pruned)
           say(
@@ -489,6 +524,8 @@ function App() {
                     check: "Checking CurseForge and validating downloads…",
                     update: "Verifying and applying updates…",
                     restore: "Restoring backup…",
+                    settings_backup: "Backing up saved settings…",
+                    settings_restore: "Restoring saved settings…",
                     import: progress?.total
                       ? "Installing " +
                         Math.min(progress.done + 1, progress.total) +
@@ -813,6 +850,90 @@ function App() {
                 </div>
               </section>
             ))}
+            <h2 className="mt-8 mb-1">Saved settings (WTF)</h2>
+            <p className="mb-4">
+              UI layouts, keybindings and addon settings. Not included in the
+              addon backups above.
+            </p>
+            <button
+              className="mb-3"
+              disabled={!!busy || !library.path}
+              onClick={() => run("settings_backup")}
+            >
+              <HardDrive />
+              Back up settings now
+            </button>
+            {(library.settings ?? []).map((b) => (
+              <section
+                className="panel p-5 mb-3 flex justify-between items-center"
+                key={b.id}
+              >
+                <div>
+                  {new Date(+b.id).toLocaleString()}
+                  <span className="ml-3 text-sm text-zinc-400">
+                    {bytes.format(b.size)}
+                  </span>
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  <button
+                    disabled={!!busy}
+                    onClick={() => confirmSettings({ ...b, restore: true })}
+                  >
+                    <RotateCcw />
+                    Restore
+                  </button>
+                  <button
+                    disabled={!!busy}
+                    aria-label="Delete settings backup"
+                    onClick={() => confirmSettings({ ...b, restore: false })}
+                  >
+                    <Trash2 />
+                    Delete
+                  </button>
+                </div>
+              </section>
+            ))}
+            {settingsAction && (
+              <Confirm
+                restore={settingsAction.restore}
+                title={
+                  settingsAction.restore
+                    ? "Restore these saved settings?"
+                    : "Delete this settings backup?"
+                }
+                action={
+                  settingsAction.restore ? "Restore settings" : "Delete backup"
+                }
+                busy={!!busy}
+                onCancel={() => confirmSettings(undefined)}
+                onConfirm={() => {
+                  const { id, restore } = settingsAction;
+                  confirmSettings(undefined);
+                  run(restore ? "settings_restore" : "settings_delete", id);
+                }}
+              >
+                <p className="mt-3">
+                  {new Date(+settingsAction.id).toLocaleString()} ·{" "}
+                  {bytes.format(settingsAction.size)}
+                </p>
+                {settingsAction.restore ? (
+                  <>
+                    <p className="mt-3 text-orange-300">
+                      Exit WoW completely first. WoW saves settings on /reload
+                      and logout, so a running game would overwrite them.
+                    </p>
+                    <p className="mt-3">
+                      Your current settings are backed up first, so you can undo
+                      this.
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-3 text-orange-300">
+                    This backup is removed permanently.
+                  </p>
+                )}
+              </Confirm>
+            )}
             {doomed && (
               <Confirm
                 title="Delete this backup?"
@@ -897,7 +1018,9 @@ function App() {
                 </select>
               </div>
               <p className="mt-2">
-                Runs when ForeverForge opens. Deleted backups can't be restored.
+                Runs when ForeverForge opens. Covers addon and saved-settings
+                backups, always keeping your newest settings backup. Deleted
+                backups can't be restored.
               </p>
             </section>
             <section className="panel p-6">

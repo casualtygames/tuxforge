@@ -16,6 +16,7 @@ mod discover;
 mod game;
 mod local;
 mod selfupdate;
+mod wtf;
 use archive::*;
 use local::*;
 fn run(
@@ -130,6 +131,13 @@ fn run(
             linked = discover::link(&base, &args)?;
         }
         "unlink" => discover::unlink(&base, args.as_str().context("Missing addon")?)?,
+        "settings_backup" => {
+            wtf::create(&base)?;
+        }
+        "settings_restore" => {
+            wtf::restore(&base, args.as_str().context("Missing settings backup")?)?;
+        }
+        "settings_delete" => wtf::delete(&base, args.as_str().context("Missing settings backup")?)?,
         "export" => return addonlist::export(&base),
         "import_preview" => return addonlist::preview(&base, &args, progress),
         "import" => imported = addonlist::install(&base, &args, progress)?,
@@ -145,7 +153,7 @@ fn run(
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
-    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported}))
+    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported,"settings":wtf::list(&base)?}))
 }
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})

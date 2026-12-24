@@ -108,6 +108,8 @@ pub fn prune_backups(base: &Path, days: u64, now_ms: u128) -> Result<usize> {
             removed += 1;
         }
     }
+    // Saved-settings backups follow the same age, keeping the newest.
+    removed += wtf::prune_locked(base, cutoff)?;
     Ok(removed)
 }
 /// Moves stage/name to base/name, failing rather than replacing anything.
@@ -240,7 +242,7 @@ pub fn backups(base: &Path) -> Result<Vec<Value>> {
     list.sort_by_key(|v| std::cmp::Reverse(v["id"].as_str().unwrap().to_owned()));
     Ok(list)
 }
-fn exchange(a: &Path, b: &Path) -> Result<()> {
+pub fn exchange(a: &Path, b: &Path) -> Result<()> {
     let a = CString::new(a.as_os_str().as_bytes())?;
     let b = CString::new(b.as_os_str().as_bytes())?;
     if unsafe {

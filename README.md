@@ -18,6 +18,10 @@ Open **Discover** to fetch the [instawow catalogue](https://github.com/layday/in
 
 **Install bundle** downloads again and verifies the reviewed plan. It checks for conflicts before moving any folder, refuses to overwrite existing paths and reverses earlier moves if a later move fails. Every newly managed folder gets a .foreverforge.json membership record. The project appears once under My addons. Updates use newer CurseForge file IDs for these managed releases because modules may have no individual version. All members are backed up and restored together. If the compatible folder set changes between releases, the app blocks the update to prevent accidental ownership changes. Existing unmanaged folders are not adopted automatically.
 
+## Saved settings (WTF)
+
+The Backups page can back up `_forever_/WTF` (UI layouts, keybindings and SavedVariables) to `Interface/.foreverforge/settings/<milliseconds>.zip`, separately from addon backups. Symlinks and special files are left out. Restore first backs up the current WTF, then extracts into a staging folder and swaps it in atomically. Entries must be relative paths without `..`. Unicode is allowed, for realm and character names. Exit WoW completely before restoring, because WoW writes WTF on /reload and logout. Automatic backup cleanup applies to these too, but always keeps the newest.
+
 ## Sharing an addon list
 
 On My addons, **Export list** saves `ForeverForge-addons-<date>.json` to your Downloads folder. It lists each mapped addon's CurseForge project and folders, plus the unmapped addons, which can't be reinstalled automatically. **Import list** reads such a file and skips projects that are already installed. It reviews each remaining one exactly as Discover's Review does, then installs the ones that passed with the same verified install. One failure doesn't stop the rest.
