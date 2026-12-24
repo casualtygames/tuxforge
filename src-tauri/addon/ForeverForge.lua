@@ -3,7 +3,9 @@
 -- and shows what to take next. It never learns or changes talents itself.
 
 local plan -- this character's class's build, from ForeverForgeBuilds
-local nextPoint -- the first planned point not taken yet
+local nextPoint -- the next planned point, while there's a point to spend
+local upcomingPoint -- the next planned point, whether or not it can be taken yet
+local canSpend = false -- the panel only shows while this is true
 local placeGlow -- defined with the talent window glow below
 local SHOWN = 4 -- upcoming points listed
 local FIRST_LEVEL = 10
@@ -124,8 +126,8 @@ local function layout(count, hasWarning)
   frame:SetHeight(height)
 end
 
-local function update()
-  nextPoint = nil
+local function refresh()
+  nextPoint, upcomingPoint, canSpend = nil, nil, false
   if placeGlow then placeGlow() end
   local className, _, classID = UnitClass("player")
   plan = ForeverForgeBuilds and ForeverForgeBuilds[classID]
@@ -178,12 +180,22 @@ local function update()
     row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
     row.icon:SetDesaturated(not ready)
   end
-  nextPoint = upcoming[1]
+  -- Only point at a talent, or show the panel, while there's a point to
+  -- spend on it.
+  upcomingPoint = upcoming[1]
+  canSpend = unspent > 0 and upcomingPoint ~= nil
+  nextPoint = canSpend and upcomingPoint or nil
   placeGlow()
   if off > 0 then
     warning:SetText(("%d point%s spent outside this plan."):format(off, off == 1 and " is" or "s are"))
   end
   layout(#upcoming, off > 0)
+end
+
+-- The panel is shown while it's turned on and there's a point to spend.
+local function update()
+  refresh()
+  frame:SetShown(not ForeverForgeDB.hidden and canSpend)
 end
 
 -- A pulsing glow around the next planned talent in the game's talent
@@ -218,11 +230,20 @@ arrow:SetDesaturated(true)
 arrow:SetVertexColor(GLOW[1], GLOW[2], GLOW[3])
 arrow:SetSize(28, 28)
 arrow:SetPoint("BOTTOM", glow, "TOP", 0, 2)
+-- Up then back down, repeated: a bouncing translation snaps at the end of
+-- each loop, so the two halves are separate smooth steps.
 local bob = arrow:CreateAnimationGroup()
-bob:SetLooping("BOUNCE")
-local move = bob:CreateAnimation("Translation")
-move:SetOffset(0, 6)
-move:SetDuration(0.5)
+bob:SetLooping("REPEAT")
+local up = bob:CreateAnimation("Translation")
+up:SetOffset(0, 6)
+up:SetDuration(0.45)
+up:SetOrder(1)
+up:SetSmoothing("IN_OUT")
+local down = bob:CreateAnimation("Translation")
+down:SetOffset(0, -6)
+down:SetDuration(0.45)
+down:SetOrder(2)
+down:SetSmoothing("IN_OUT")
 
 local function talentsFrame()
   local spells = _G.PlayerSpellsFrame
@@ -290,15 +311,24 @@ frame:SetScript("OnEvent", function(_, event, name)
   if event == "PLAYER_ENTERING_WORLD" then
     hookTalents()
     place()
-    frame:SetShown(not ForeverForgeDB.hidden)
   end
   schedule()
 end)
 
+-- Turns the panel on or off. On, it appears whenever there's a talent
+-- point to spend.
 local function setShown(show)
   ForeverForgeDB.hidden = not show
-  frame:SetShown(show)
-  if show then update() end
+  update()
+  if not show then
+    print("ForeverForge: panel off. /ff or the minimap button turns it back on.")
+  elseif not plan then
+    print(("ForeverForge: no %s build yet. Choose one on the Talents page in the app, then /reload."):format(UnitClass("player")))
+  elseif not canSpend then
+    local p = upcomingPoint
+    print("ForeverForge: no talent points to spend. The panel appears when you have one"
+      .. (p and (" (next: %s at level %d)."):format(p.name, p.level) or "."))
+  end
 end
 
 local function setLocked(locked)
@@ -350,14 +380,15 @@ button:SetScript("OnClick", function(_, mouse)
   if mouse == "RightButton" then
     setLocked(not ForeverForgeDB.locked)
   else
-    setShown(not frame:IsShown())
+    setShown(ForeverForgeDB.hidden == true)
   end
 end)
 button:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
   GameTooltip:SetText("ForeverForge")
   GameTooltip:AddLine(plan and plan.name or "Your talent build from the ForeverForge app", 1, 1, 1, true)
-  GameTooltip:AddLine("Left-click: show or hide the panel", 0.55, 0.77, 1)
+  GameTooltip:AddLine("Left-click: turn the panel " .. (ForeverForgeDB.hidden and "on" or "off"), 0.55, 0.77, 1)
+  GameTooltip:AddLine("It shows while you have a talent point to spend.", 0.7, 0.7, 0.7, true)
   GameTooltip:AddLine("Right-click: " .. (ForeverForgeDB.locked and "unlock" or "lock") .. " the panel", 0.55, 0.77, 1)
   GameTooltip:AddLine("Drag: move this button", 0.55, 0.77, 1)
   GameTooltip:Show()
@@ -372,7 +403,7 @@ login:SetScript("OnEvent", function()
 end)
 
 local HELP = {
-  "/ff — show or hide the panel",
+  "/ff — turn the panel on or off (it shows while you have a talent point to spend)",
   "/ff lock, /ff unlock — stop or allow dragging the panel",
   "/ff reset — move the panel back to its starting place",
   "/ff minimap — show or hide the minimap button",
@@ -392,7 +423,7 @@ SlashCmdList.FOREVERFORGE = function(msg)
     button:SetShown(not ForeverForgeDB.minimapHidden)
     print("ForeverForge: minimap button " .. (ForeverForgeDB.minimapHidden and "hidden. /ff minimap brings it back." or "shown."))
   elseif msg == "" or msg == "show" or msg == "hide" or msg == "toggle" then
-    setShown(msg == "show" or (msg ~= "hide" and not frame:IsShown()))
+    setShown(msg == "show" or (msg ~= "hide" and ForeverForgeDB.hidden == true))
   else
     print("|cffffd100ForeverForge|r commands:")
     for _, line in ipairs(HELP) do print("  " .. line) end
