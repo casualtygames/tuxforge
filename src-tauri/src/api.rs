@@ -400,19 +400,30 @@ fn live_lookup() -> Result<()> {
     assert_eq!(found[0]["id"], 61284);
     Ok(())
 }
-pub fn check(base: &Path, public: bool) -> Result<Value> {
+/// Checks every mapped addon. `progress(done, total, name)` reports the addon
+/// about to be checked, then (total, total, "") when all are done.
+pub fn check(
+    base: &Path,
+    public: bool,
+    progress: &dyn Fn(usize, usize, &str),
+) -> Result<Value> {
+    let addons: Vec<Addon> = scan(base)?
+        .into_iter()
+        .filter(|a| a.project.is_some())
+        .collect();
+    let total = addons.len();
+    progress(0, total, "");
     let api = Provider::connect(public)?;
     let mut results = BTreeMap::new();
-    for a in scan(base)? {
-        if a.project.is_none() {
-            continue;
-        }
+    for (done, a) in addons.into_iter().enumerate() {
+        progress(done, total, &a.name);
         let temp = tempfile::tempdir()?;
         let result = api
             .candidate(&a, temp.path())
             .unwrap_or_else(|e| json!({"error":format!("{e:#}")}));
         results.insert(a.name, result);
     }
+    progress(total, total, "");
     let kind = match api {
         Provider::Public(_) => None,
         Provider::Official(api) => Some(api.kind),

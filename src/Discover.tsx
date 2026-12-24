@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, Channel } from "@tauri-apps/api/core";
 import {
   Search,
   RefreshCw,
@@ -64,6 +64,7 @@ export function Discover({
       invoke<Project[]>("execute", {
         action: "lookup",
         args: { query: trimmed, official },
+        progress: new Channel(),
       })
         .then((projects) => !stale && found({ query: trimmed, projects }))
         .catch(() => !stale && found({ query: trimmed, projects: [] }))
@@ -243,9 +244,11 @@ export function Discover({
           <button
             className="shrink-0"
             onClick={() =>
-              invoke("execute", { action: "browse", args: trimmed }).catch(
-                () => {},
-              )
+              invoke("execute", {
+                action: "browse",
+                args: trimmed,
+                progress: new Channel(),
+              }).catch(() => {})
             }
           >
             <ExternalLink />

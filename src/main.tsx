@@ -1,7 +1,7 @@
 import { Discover, type Plan, type Project } from "./Discover";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, Channel } from "@tauri-apps/api/core";
 import {
   Boxes,
   History,
@@ -50,6 +50,7 @@ const describe = (b: Backup) =>
         (a.bundle ? " (" + a.bundle.folders.length + " folders)" : ""),
     )
     .join(", ");
+type Progress = { done: number; total: number; name: string };
 type Game = { version: string; interface: number; detected: boolean };
 type Library = {
   path: string;
@@ -79,6 +80,10 @@ function App() {
     [autoCheck, chooseAutoCheck] = useState(
       localStorage.getItem("autocheck") === "1",
     ),
+    // 0 means never delete backups automatically.
+    [pruneDays, choosePruneDays] = useState(
+      Number(localStorage.getItem("prunedays")) || 0,
+    ),
     [library, set] = useState<Library>({ path: "", addons: [], history: [] }),
     [busy, work] = useState(""),
     [message, say] = useState(""),
@@ -87,7 +92,8 @@ function App() {
     [key, secret] = useState(""),
     [filter, search] = useState(""),
     [open, expand] = useState(""),
-    [doomed, condemn] = useState<Backup>();
+    [doomed, condemn] = useState<Backup>(),
+    [progress, track] = useState<Progress>();
   const results = check?.results ?? {};
   const game = library.game,
     iface = game?.interface ?? 16001;
@@ -102,9 +108,17 @@ function App() {
     work(action);
     if (action !== "install") review(undefined);
     say("");
-    if (!["restore", "update", "delete"].includes(action)) verified(undefined);
+    if (!["restore", "update", "delete", "prune"].includes(action))
+      verified(undefined);
     try {
-      const data = await invoke<any>("execute", { action, args });
+      // Long operations stream {done, total, name} back over a channel.
+      const channel = new Channel<Progress>();
+      channel.onmessage = track;
+      const data = await invoke<any>("execute", {
+        action,
+        args,
+        progress: channel,
+      });
       if (action === "catalogue") {
         list(data);
         return;
@@ -143,7 +157,7 @@ function App() {
         verified(
           Object.keys(left).length ? { ...check, results: left } : undefined,
         );
-      } else if (action !== "delete") verified(undefined);
+      } else if (!["delete", "prune"].includes(action)) verified(undefined);
       set(data);
       edit(data.path);
       if (!data.path) go(3);
@@ -153,7 +167,17 @@ function App() {
         go(0);
         say("Installed " + plan?.folder + ". Restart WoW to load the addon.");
       } else if (action === "delete") say("Backup deleted.");
-      else if (["update", "restore"].includes(action))
+      else if (action === "prune") {
+        if (data.pruned)
+          say(
+            "Deleted " +
+              data.pruned +
+              (data.pruned === 1 ? " backup" : " backups") +
+              " older than " +
+              args +
+              " days.",
+          );
+      } else if (["update", "restore"].includes(action))
         say("Changes applied. Previous folders are available in Backups.");
       else if (action !== "scan") say("Installation saved.");
       return data;
@@ -162,13 +186,17 @@ function App() {
       if (action === "scan") go(3);
     } finally {
       work("");
+      track(undefined);
     }
   }
   useEffect(() => {
-    run("scan").then((data) => {
-      if (autoCheck && data?.path && data.addons.length)
+    (async () => {
+      const data = await run("scan");
+      if (!data?.path) return;
+      if (pruneDays) await run("prune", pruneDays);
+      if (autoCheck && data.addons.length)
         run("check", official ? "official" : "public");
-    });
+    })();
   }, []);
   function install(names: string[]) {
     const list = names.flatMap((n) => results[n].folders);
@@ -225,11 +253,46 @@ function App() {
           {page === 0 && (
             <div className="flex gap-2">
               <button
+                className={
+                  "relative overflow-hidden" +
+                  (busy === "check" ? " checking" : "")
+                }
                 disabled={!!busy || !library.path}
                 onClick={() => run("check", official ? "official" : "public")}
+                title={
+                  busy === "check" && progress?.name
+                    ? "Checking " + progress.name
+                    : undefined
+                }
               >
-                <RefreshCw className={busy === "check" ? "animate-spin" : ""} />
-                Check for updates
+                {busy === "check" && (
+                  <span
+                    role="progressbar"
+                    aria-label="Update check progress"
+                    aria-valuemin={0}
+                    aria-valuemax={progress?.total || 1}
+                    aria-valuenow={progress?.done ?? 0}
+                    className="progress"
+                    style={{
+                      width: progress?.total
+                        ? (100 * progress.done) / progress.total + "%"
+                        : "0%",
+                    }}
+                  />
+                )}
+                <RefreshCw
+                  className={
+                    "relative " + (busy === "check" ? "animate-spin" : "")
+                  }
+                />
+                <span className="relative tabular-nums">
+                  {busy === "check" && progress?.total
+                    ? "Checking " +
+                      Math.min(progress.done + 1, progress.total) +
+                      " of " +
+                      progress.total
+                    : "Check for updates"}
+                </span>
               </button>
               <button
                 disabled={!!busy || !all.length}
@@ -588,6 +651,28 @@ function App() {
               </label>
               <p className="mt-2">
                 Only checks. Nothing is installed until you choose Update.
+              </p>
+              <div className="flex items-center gap-3 mt-4">
+                <span>Delete backups automatically</span>
+                <select
+                  aria-label="Delete backups automatically"
+                  className="bg-zinc-800 p-2 rounded-lg"
+                  value={pruneDays}
+                  onChange={(e) => {
+                    localStorage.setItem("prunedays", e.target.value);
+                    choosePruneDays(Number(e.target.value));
+                  }}
+                >
+                  <option value={0}>Never</option>
+                  {[7, 14, 30, 60, 90].map((d) => (
+                    <option key={d} value={d}>
+                      Older than {d} days
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="mt-2">
+                Runs when ForeverForge opens. Deleted backups can't be restored.
               </p>
             </section>
             <section className="panel p-6">

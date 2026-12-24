@@ -86,6 +86,30 @@ pub fn delete_backup(base: &Path, id: &str) -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+/// Permanently removes backups created more than `days` days before `now_ms`.
+/// Backup folders are named by their creation time in milliseconds; names
+/// that aren't, and any dated in the future, are left alone.
+pub fn prune_backups(base: &Path, days: u64, now_ms: u128) -> Result<usize> {
+    ensure!((1..=3650).contains(&days), "Invalid backup age");
+    let h = history(base);
+    if !directory(&h) {
+        return Ok(0);
+    }
+    let _lock = acquire(base)?;
+    let cutoff = now_ms.saturating_sub(days as u128 * 86_400_000);
+    let mut removed = 0;
+    for entry in h.read_dir()? {
+        let e = entry?;
+        let name = e.file_name().to_string_lossy().to_string();
+        let old = name.bytes().all(|b| b.is_ascii_digit())
+            && name.parse::<u128>().is_ok_and(|t| t < cutoff);
+        if old && directory(&e.path()) {
+            fs::remove_dir_all(e.path())?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
 pub fn backups(base: &Path) -> Result<Vec<Value>> {
     let h = history(base);
     let mut list = vec![];

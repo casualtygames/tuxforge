@@ -195,7 +195,7 @@ fn public_round_trip() -> Result<()> {
     }
     let before = scan(&base)?;
     assert_eq!(before.len(), 4);
-    let result = api::check(&base, true)?;
+    let result = api::check(&base, true, &|_, _, _| {})?;
     println!("{result}");
     let selection: BTreeMap<String, Value> = serde_json::from_value(result["results"].clone())?;
     assert_eq!(selection.len(), 4);
@@ -292,5 +292,27 @@ fn delete_backup_stays_inside() -> Result<()> {
     delete_backup(&base, "1700000000000")?;
     assert!(!backup.exists());
     assert!(outside.join("data").exists());
+    Ok(())
+}
+#[test]
+fn prune_only_old_backups() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().join("Interface/AddOns");
+    fs::create_dir_all(&base)?;
+    let day: u128 = 86_400_000;
+    let now = 100 * day;
+    // 31 days old goes; 29 and 1 day old stay.
+    for age in [31, 29, 1] {
+        addon(&history(&base).join((now - age * day).to_string()), "Demo", "", "1", "16001");
+    }
+    let future = history(&base).join((now + day).to_string());
+    addon(&future, "Demo", "", "1", "16001");
+    let other = history(&base).join("notes");
+    fs::create_dir_all(&other)?;
+    assert_eq!(prune_backups(&base, 30, now)?, 1);
+    assert!(!history(&base).join((now - 31 * day).to_string()).exists());
+    assert!(history(&base).join((now - 29 * day).to_string()).exists());
+    assert!(future.exists() && other.exists());
+    assert!(prune_backups(&base, 0, now).is_err());
     Ok(())
 }

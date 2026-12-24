@@ -16,7 +16,12 @@ mod game;
 mod local;
 use archive::*;
 use local::*;
-fn run(config: PathBuf, action: &str, args: Value) -> Result<Value> {
+fn run(
+    config: PathBuf,
+    action: &str,
+    args: Value,
+    progress: &dyn Fn(usize, usize, &str),
+) -> Result<Value> {
     if action == "catalogue" {
         return discover::load();
     }
@@ -62,6 +67,7 @@ fn run(config: PathBuf, action: &str, args: Value) -> Result<Value> {
     let base = root(path.to_str().context("Invalid path")?)?;
     // Read the installed client version before any TOC or release check.
     let game = game::refresh(&base);
+    let mut pruned = 0;
     match action {
         "path" | "detect" => {
             let dir = config.parent().unwrap();
@@ -74,30 +80,47 @@ fn run(config: PathBuf, action: &str, args: Value) -> Result<Value> {
         "install" => {
             discover::prepare(&base, &args, true)?;
         }
-        "check" => return api::check(&base, args != "official"),
+        "check" => return api::check(&base, args != "official", progress),
         "update" => api::update(&base, serde_json::from_value(args)?)?,
         "restore" => {
             let source = backup_dir(&base, args.as_str().context("Missing backup")?)?;
             commit(&base, &source, false)?;
         }
         "delete" => delete_backup(&base, args.as_str().context("Missing backup")?)?,
+        "prune" => {
+            let days = args.as_u64().context("Missing backup age")?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis();
+            pruned = prune_backups(&base, days, now)?;
+        }
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
-    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game)}))
+    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned}))
 }
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})
 }
 #[tauri::command]
-async fn execute(app: tauri::AppHandle, action: String, args: Value) -> Result<Value, String> {
+async fn execute(
+    app: tauri::AppHandle,
+    action: String,
+    args: Value,
+    // Long operations report {done, total, name} here; others ignore it.
+    progress: tauri::ipc::Channel<Value>,
+) -> Result<Value, String> {
     let config = app
         .path()
         .app_config_dir()
         .map_err(|e| e.to_string())?
         .join("config.json");
     tauri::async_runtime::spawn_blocking(move || {
-        run(config, &action, args).map_err(|e| format!("{e:#}"))
+        let report = |done: usize, total: usize, name: &str| {
+            // A closed window just drops the update.
+            let _ = progress.send(json!({"done":done,"total":total,"name":name}));
+        };
+        run(config, &action, args, &report).map_err(|e| format!("{e:#}"))
     })
     .await
     .map_err(|e| e.to_string())?

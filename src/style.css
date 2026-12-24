@@ -56,6 +56,16 @@ aside button {
 .primary:enabled:hover {
   background: #ffb183;
 }
+/* The update check stays readable while its button is disabled. */
+.checking:disabled {
+  opacity: 1;
+}
+.progress {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #5a3a25;
+  transition: width 0.3s ease;
+}
 .danger {
   background: #7f1d1d;
   border-color: #b91c1c;
