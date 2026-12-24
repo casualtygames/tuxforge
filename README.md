@@ -17,6 +17,8 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 - **Share your setup.** Export your addon list and install it all on another PC.
 - **Updates itself.** New versions of ForeverForge install from inside the app.
 
+![Planning a build on Forever's talent trees](docs/screenshots/talents.jpg)
+
 ![Discover: search and install Forever addons](docs/screenshots/discover.png)
 
 ## Getting started

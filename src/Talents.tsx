@@ -538,7 +538,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         </label>
         <span className="text-xs text-zinc-400">
           {ingame
-            ? "The ForeverForge addon shows your next talent for each class's chosen build. After changing a build, type /reload in game. /ff shows or hides the panel; the minimap button does too."
+            ? "The ForeverForge addon shows your next talent for each class's chosen build. Its panel and the glow in the talent window appear while you have a point to spend. After changing a build, type /reload in game. /ff or the minimap button turns the panel on or off."
             : "Adds a small ForeverForge addon that shows your next talent while you level."}
         </span>
         {ingameError && (
