@@ -3,6 +3,8 @@
 -- and shows what to take next. It never learns or changes talents itself.
 
 local plan -- this character's class's build, from ForeverForgeBuilds
+local nextPoint -- the first planned point not taken yet
+local placeGlow -- defined with the talent window glow below
 local SHOWN = 4 -- upcoming points listed
 local FIRST_LEVEL = 10
 
@@ -123,6 +125,8 @@ local function layout(count, hasWarning)
 end
 
 local function update()
+  nextPoint = nil
+  if placeGlow then placeGlow() end
   local className, _, classID = UnitClass("player")
   plan = ForeverForgeBuilds and ForeverForgeBuilds[classID]
   if not plan or not plan.points then
@@ -174,10 +178,69 @@ local function update()
     row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
     row.icon:SetDesaturated(not ready)
   end
+  nextPoint = upcoming[1]
+  placeGlow()
   if off > 0 then
     warning:SetText(("%d point%s spent outside this plan."):format(off, off == 1 and " is" or "s are"))
   end
   layout(#upcoming, off > 0)
+end
+
+-- A pulsing glow around the next planned talent in the game's talent
+-- window (PlayerSpellsFrame.TalentsFrame). It's our own frame laid over the
+-- button; Blizzard's frames aren't changed.
+local glow = CreateFrame("Frame", nil, UIParent)
+glow:Hide()
+glow:SetFrameStrata("HIGH")
+local ring = glow:CreateTexture(nil, "OVERLAY")
+ring:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+ring:SetBlendMode("ADD")
+ring:SetVertexColor(0.2, 1, 0.3)
+ring:SetPoint("CENTER")
+local pulse = glow:CreateAnimationGroup()
+pulse:SetLooping("BOUNCE")
+local fade = pulse:CreateAnimation("Alpha")
+fade:SetFromAlpha(1)
+fade:SetToAlpha(0.35)
+fade:SetDuration(0.7)
+
+local function talentsFrame()
+  local spells = _G.PlayerSpellsFrame
+  local talents = spells and spells.TalentsFrame
+  return talents and talents:IsVisible() and talents or nil
+end
+
+function placeGlow()
+  local talents = talentsFrame()
+  local button = talents and nextPoint and talents.GetTalentButtonByNodeID
+    and talents:GetTalentButtonByNodeID(nextPoint.node)
+  if not button or not button:IsVisible() then
+    glow:Hide()
+    pulse:Stop()
+    return
+  end
+  local size = math.max(button:GetWidth(), button:GetHeight())
+  glow:ClearAllPoints()
+  glow:SetPoint("CENTER", button, "CENTER")
+  glow:SetSize(size, size)
+  glow:SetFrameLevel(button:GetFrameLevel() + 10)
+  ring:SetSize(size * 1.9, size * 1.9)
+  glow:Show()
+  if not pulse:IsPlaying() then pulse:Play() end
+end
+
+-- The talent window loads on demand; hook it once it exists.
+local hooked = false
+local function hookTalents()
+  local talents = _G.PlayerSpellsFrame and PlayerSpellsFrame.TalentsFrame
+  if hooked or not talents then return end
+  hooked = true
+  talents:HookScript("OnShow", function() C_Timer.After(0, placeGlow) end)
+  talents:HookScript("OnHide", placeGlow)
+  if EventRegistry then
+    EventRegistry:RegisterCallback("TalentFrameBase.ButtonsUpdated", placeGlow, glow)
+    EventRegistry:RegisterCallback("TalentFrameBase.ConfigUpdated", placeGlow, glow)
+  end
 end
 
 local pending = false
@@ -195,8 +258,14 @@ frame:RegisterEvent("PLAYER_LEVEL_UP")
 for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "ACTIVE_COMBAT_CONFIG_CHANGED", "PLAYER_TALENT_UPDATE" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
-frame:SetScript("OnEvent", function(_, event)
+frame:RegisterEvent("ADDON_LOADED")
+frame:SetScript("OnEvent", function(_, event, name)
+  if event == "ADDON_LOADED" then
+    if name == "Blizzard_PlayerSpells" then hookTalents() end
+    return
+  end
   if event == "PLAYER_ENTERING_WORLD" then
+    hookTalents()
     place()
     frame:SetShown(not ForeverForgeDB.hidden)
   end

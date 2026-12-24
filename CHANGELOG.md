@@ -6,7 +6,7 @@ developers.
 
 ## Unreleased
 
-- Follow your build in game: a toggle on the Talents page adds a small ForeverForge addon. Its panel shows your next talents for the build chosen for your character's class, when each is due, how many points you have to spend, and points spent outside the plan. /ff shows or hides it (/ff help lists the rest), and it has a minimap button.
+- Follow your build in game: a toggle on the Talents page adds a small ForeverForge addon. Its panel shows your next talents for the build chosen for your character's class, when each is due, how many points you have to spend, and points spent outside the plan. /ff shows or hides it (/ff help lists the rest), and it has a minimap button. With the game's talent window open, the next talent to take glows.
 - Find builds now lists Talents Forever's most popular community builds for each class (about 40 per class, sorted into leveling, PvE and PvP), each importable in one click.
 - Fixed: buttons that open a website or folder did nothing in the AppImage. The browser launcher inherited the AppImage's bundled libraries; programs on your system now start with a clean environment.
 - Find builds on the Talents page: look up ForeverTalent's published build for a class and import it in one click, and paste Icy Veins calculator links, which import with the guide's exact leveling order.
