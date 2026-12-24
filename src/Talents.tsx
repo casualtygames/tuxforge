@@ -54,7 +54,10 @@ type Data = {
 };
 /** One point per entry, in the order they're spent from level 10. */
 type Build = { id: string; name: string; class: number; order: number[] };
-type Decoded = { name: string; class: number; order: number[]; auto: boolean };
+/** How a decoded build's order came about: as the source recorded it, from
+ * a site's leveling order for the spec, or made up here. */
+type How = "recorded" | "guided" | "made";
+type Decoded = { name: string; class: number; order: number[]; how: How };
 /** A published build found by lookup. */
 type Found = {
   source: string;
@@ -66,6 +69,8 @@ type Found = {
   /** Points per tree as the site states them, e.g. "17 / 33 / 0". */
   split?: string;
   level?: number;
+  /** A leveling order link for the build's main spec, to level it by. */
+  order?: string | null;
 };
 type Lookup = {
   class: number;
@@ -289,7 +294,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
     navigator.clipboard?.writeText(text).catch(() => {});
   }
   /** Our own FFB1 code, or a link from a WoW Forever talent site. */
-  async function decode(raw: string): Promise<Decoded> {
+  async function decode(raw: string, guideLink?: string): Promise<Decoded> {
     if (isIcyVeins(raw)) {
       const v = await invoke<{
         class: string;
@@ -308,7 +313,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
           name: "Icy Veins " + c.name,
           class: c.id,
           order: v.order,
-          auto: false,
+          how: "recorded",
         };
       // Talents changed since the guide: keep what still fits, reordered.
       const ranks = new Map<number, number>();
@@ -318,7 +323,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         throw new Error(
           "That build no longer fits this game version's talents",
         );
-      return { name: "Icy Veins " + c.name, class: c.id, order, auto: true };
+      return { name: "Icy Veins " + c.name, class: c.id, order, how: "made" };
     }
     if (raw.startsWith(CODE)) {
       const v = JSON.parse(atob(raw.slice(CODE.length)));
@@ -326,25 +331,42 @@ export function Talents({ enabled }: { enabled: boolean }) {
         name: String(v.n || "Imported build"),
         class: Number(v.c),
         order: (v.o as unknown[]).map(Number),
-        auto: false,
+        how: "recorded",
       };
     }
     const d = decodeLink(raw, data!.trees, data!.classes);
-    const order = autoOrder(
-      d.ranks,
-      data!.trees.filter((t) => t.class === d.class),
-    );
+    const own = data!.trees.filter((t) => t.class === d.class);
+    // The link's own order, or else a leveling order for its spec.
+    let guide = d.order ?? [];
+    let how: How = d.order ? "recorded" : "made";
+    if (!d.order && guideLink) {
+      try {
+        guide = decodeLink(guideLink, data!.trees, data!.classes).order ?? [];
+        if (guide.length) how = "guided";
+      } catch {
+        guide = [];
+      }
+    }
+    let order = autoOrder(d.ranks, own, guide);
+    if (how === "recorded" && order && order.join() !== d.order!.join()) {
+      // Some points weren't in the recorded order; they were added after.
+      how = "guided";
+    }
+    if (!order) {
+      order = autoOrder(d.ranks, own);
+      how = "made";
+    }
     if (!order) throw new Error("That build breaks Forever's talent rules");
-    return { name: d.name, class: d.class, order, auto: true };
+    return { name: d.name, class: d.class, order, how };
   }
   function importCode() {
     importBuild(importing.trim()).then((ok) => ok && setImporting(""));
   }
   /** Imports a pasted code or link as a new build; false if it failed. */
-  async function importBuild(raw: string, name?: string) {
+  async function importBuild(raw: string, name?: string, guide?: string) {
     setNote("");
     try {
-      const v = await decode(raw);
+      const v = await decode(raw, guide);
       if (name) v.name = name;
       const own = data!.trees.filter((t) => t.class === v.class);
       if (!own.length || firstInvalid(v.order, own) !== -1)
@@ -355,10 +377,15 @@ export function Talents({ enabled }: { enabled: boolean }) {
         class: v.class,
         order: v.order,
       };
-      if (v.auto)
+      if (v.how === "made")
         setNote(
           "Imported. The site doesn't record the order points were taken, so a leveling order was made: main tree first, lower tiers first. Rearrange it by removing and re-adding points.",
         );
+      else if (v.how === "guided")
+        setNote(
+          "Imported, leveled in Talents Forever's leveling order for this spec where it fits the build; the rest goes main tree first, lower tiers first.",
+        );
+      else setNote("Imported with the site's leveling order.");
       save([...builds, b]);
       chooseClass(b.class);
       localStorage.setItem("talentclass", String(b.class));
@@ -540,7 +567,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         classes={data.classes}
         onLookUp={lookUp}
         onClose={() => setLookup(null)}
-        onImport={(link, name) => importBuild(link, name)}
+        onImport={(link, name, guide) => importBuild(link, name, guide)}
         onOpen={open}
       />
       {note && <p className="text-orange-300 mb-3">{note}</p>}
@@ -831,14 +858,19 @@ function BuildLookup(props: {
   classes: Data["classes"];
   onLookUp: () => void;
   onClose: () => void;
-  onImport: (link: string, name: string) => void;
+  onImport: (link: string, name: string, guide?: string) => void;
   onOpen: (url: string) => void;
 }) {
   const { className, result, trees, classes } = props;
   const [kind, setKind] = useState("All");
-  const kinds = ["All", "Most popular", "Leveling", "PvE", "PvP"].filter(
-    (k) => k === "All" || result?.builds.some((b) => b.kind === k),
-  );
+  const kinds = [
+    "All",
+    "Leveling order",
+    "Most popular",
+    "Leveling",
+    "PvE",
+    "PvP",
+  ].filter((k) => k === "All" || result?.builds.some((b) => b.kind === k));
   const shown = (result?.builds ?? []).filter(
     (b) => kind === "All" || b.kind === kind,
   );
@@ -921,7 +953,11 @@ function BuildLookup(props: {
                   <button
                     disabled={stale || !mine}
                     onClick={() =>
-                      props.onImport(b.link, b.source + ": " + b.title)
+                      props.onImport(
+                        b.link,
+                        b.source + ": " + b.title,
+                        b.order ?? undefined,
+                      )
                     }
                   >
                     <ClipboardPaste />
@@ -937,8 +973,9 @@ function BuildLookup(props: {
           </div>
           {result.builds.length > 0 && (
             <p className="text-xs text-zinc-400 mt-2">
-              These sites share final ranks only, so imports get a leveling
-              order: main tree first, lower rows first.
+              Leveling orders import in the order players take the points. Other
+              builds follow their spec's leveling order where it fits, and the
+              rest goes main tree first, lower rows first.
             </p>
           )}
           {!result.builds.length && !result.failed.length && (

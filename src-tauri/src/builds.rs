@@ -136,10 +136,69 @@ fn last_before<'a>(html: &'a str, at: usize, open: &str, close: &str) -> Option<
 /// Talents Forever's most popular builds for a class, by what players tag
 /// them for (leveling, PvE, PvP). Ranks per tree in the link, one digit per
 /// talent in tier then column order: `/<class>/<level>/<tree>-<tree>-<tree>-<version>`.
+/// Points per tree in a Talents Forever build path ("60/0502-55-003-…-12").
+fn tree_points(rest: &str) -> Vec<u32> {
+    let code = rest.split('/').nth(1).unwrap_or_default();
+    code.split('-').take(3).map(|t| t.chars().filter_map(|c| c.to_digit(10)).sum()).collect()
+}
+
+/// The tree a build spends the most points in.
+fn main_tree(rest: &str) -> Option<usize> {
+    let points = tree_points(rest);
+    let most = *points.iter().max()?;
+    (most > 0).then(|| points.iter().position(|&p| p == most)).flatten()
+}
+
+/// Each spec's leveling order from a class's leveling page: the order
+/// players planning on the site place their points in. Its links carry the
+/// order; build lists don't. Returns (spec, path after the class, link).
+fn talents_forever_orders(html: &str, class: &str) -> Vec<(String, String, String)> {
+    let mut found: Vec<(String, String, String)> = vec![];
+    for (at, href) in attributes(html, "href") {
+        if !html[..at].ends_with("<a class=\"bp-cta\" href=\"") {
+            continue;
+        }
+        let Some(rest) = href.strip_prefix(&format!("/{class}/")) else { continue };
+        let label = html[at..].split_once('>').and_then(|(_, r)| r.split_once('<')).map_or("", |(t, _)| t);
+        let spec = ["Open this ", "Open the "]
+            .iter()
+            .find_map(|p| label.trim().strip_prefix(p))
+            .and_then(|r| r.split_once(" order"))
+            .map(|(spec, _)| spec.trim().to_string());
+        let Some(spec) = spec else { continue };
+        if rest.split('/').nth(1).map_or(0, |c| c.split('-').count()) < 5 || found.iter().any(|f| f.1 == rest) {
+            continue;
+        }
+        found.push((spec, rest.to_string(), format!("{TALENTS_FOREVER}{href}")));
+    }
+    found
+}
+
 fn talents_forever(client: &reqwest::blocking::Client, class: &str) -> Result<Vec<Value>> {
     let page = format!("{TALENTS_FOREVER}/{class}/builds");
     let html = get(client, &page)?;
     let mut builds = vec![];
+    // The leveling orders, as builds of their own and to level the builds
+    // below by: those links carry no order.
+    let leveling = format!("{TALENTS_FOREVER}/{class}/leveling");
+    let orders = get(client, &leveling).map(|h| talents_forever_orders(&h, class)).unwrap_or_default();
+    for (spec, rest, link) in &orders {
+        let level: u32 = rest.split('/').next().and_then(|l| l.parse().ok()).unwrap_or(60);
+        builds.push(json!({
+            "source": "Talents Forever",
+            "title": format!("{spec} leveling order"),
+            "kind": "Leveling order",
+            "about": format!("The order players planning on Talents Forever take these points in, to level {level}"),
+            "level": level,
+            "split": tree_points(rest).iter().map(u32::to_string).collect::<Vec<_>>().join(" / "),
+            "page": leveling,
+            "link": link,
+        }));
+    }
+    let order_for = |rest: &str| {
+        let tree = main_tree(rest)?;
+        orders.iter().find(|(_, r, _)| main_tree(r) == Some(tree)).map(|(_, _, link)| link.clone())
+    };
     for (at, href) in attributes(&html, "href") {
         // Only the rows' "Load" links.
         if !html[..at].ends_with("<a class=\"load\" href=\"") {
@@ -179,6 +238,7 @@ fn talents_forever(client: &reqwest::blocking::Client, class: &str) -> Result<Ve
             "split": points.map(|p| p.split('/').map(|t| t.split_whitespace().last().unwrap_or("0").to_string()).collect::<Vec<_>>().join(" / ")),
             "page": format!("{page}#for-{kind}"),
             "link": format!("{TALENTS_FOREVER}{href}"),
+            "order": order_for(rest),
         }));
     }
     Ok(builds)
@@ -237,6 +297,21 @@ fn talents_forever_rows() {
     assert_eq!(text(last_before(html, at, "<h3 class=\"bn\">", "</h3>").unwrap()), "Fury Warrior 17/33/0, with Improved Execute");
     assert_eq!(text(last_before(html, at, "<span class=\"meta\">", "</span></span>").unwrap()), "DPS · 50 PvE tags of its 61 · across 13 close builds");
     assert!(html[..at].ends_with("<a class=\"load\" href=\""));
+}
+
+#[test]
+fn talents_forever_leveling_orders() {
+    let html = r##"<a class="bp-cta2" href="/mage/30/0500052031003101---BFGJIMNP-12">Its first 21 points at level 30</a>
+      <a class="bp-cta" href="/mage/39/--05053200012130125-kmnosvutyxz-12">Open the Frost order in the calculator &rsaquo;</a>
+      <a class="bp-cta" href="/mage/39/--05053200012130125-kmnosvutyxz-12">Open this Frost order in the calculator &rsaquo;</a>
+      <a class="bp-cta" href="/mage/49/-0551030103013303-20352-TUXVZbdefhl2jlmn-12">Open this Fire order in the calculator &rsaquo;</a>"##;
+    let orders = talents_forever_orders(html, "mage");
+    assert_eq!(orders.len(), 2);
+    assert_eq!(orders[0].0, "Frost");
+    assert_eq!(orders[1].0, "Fire");
+    assert_eq!(orders[1].1, "49/-0551030103013303-20352-TUXVZbdefhl2jlmn-12");
+    assert_eq!(main_tree(&orders[1].1), Some(1));
+    assert_eq!(tree_points("60/050225223120311531-55-003-BFGJ-12"), vec![38, 10, 3]);
 }
 
 #[test]

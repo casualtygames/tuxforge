@@ -150,8 +150,14 @@ export function encodeGameCode(
   return parts.length ? "v9_" + parts.join("-") : "";
 }
 
-/** A Talents Forever link: `talentsforever.com/<class>/<level>/<tree>-<tree>-<tree>-<version>`,
- * one rank digit per talent in tier then column order, tabs in order. */
+/** Symbols of a Talents Forever order, one per talent counted across the
+ * class's trees in tab, tier, column order; 1-4 after one are run counts. */
+const TF_ORDER = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz056789";
+
+/** A Talents Forever link: `talentsforever.com/<class>/<level>/<tree>-<tree>-<tree>[-<legacy>×3][-<order>]-<version>`,
+ * one rank digit per talent in tier then column order, tabs in order. The
+ * order, when there is one, takes each named talent's remaining ranks in
+ * turn, or as many as a following 1-4 says. Legacy perks aren't talents. */
 function talentsForever(
   url: URL,
   trees: (ImportTree & { order?: number })[],
@@ -160,12 +166,16 @@ function talentsForever(
   const [, cls, , code] = url.pathname.split("/");
   const c = classes.find((c) => slug(c.name) === cls);
   const parts = code?.split("-") ?? [];
+  const extra = parts.slice(3, -1);
   if (
     !c ||
-    parts.length !== 4 ||
+    parts.length < 4 ||
+    ![0, 1, 3, 4].includes(extra.length) ||
     !parts.slice(0, 3).every((p) => /^\d*$/.test(p))
   )
     throw new Error("That isn't a Talents Forever build link");
+  const orderCode =
+    extra.length === 4 ? extra[3] : extra.length === 1 ? extra[0] : "";
   const own = trees
     .filter((t) => t.class === c.id)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -183,11 +193,28 @@ function talentsForever(
       if (r) ranks.set(talents[j].id, r);
     });
   });
+  const flat = own.flatMap((tree) =>
+    [...tree.talents].sort((a, b) => a.tier - b.tier || a.column - b.column),
+  );
+  const order: number[] = [];
+  const taken = new Map<number, number>();
+  for (let k = 0; k < orderCode.length; k++) {
+    const t = flat[TF_ORDER.indexOf(orderCode[k])];
+    let n = t ? (ranks.get(t.id) ?? 0) - (taken.get(t.id) ?? 0) : 0;
+    if (/^[1-4]$/.test(orderCode[k + 1] ?? "")) {
+      n = Math.min(n, Number(orderCode[k + 1]));
+      k++;
+    }
+    if (!t || n <= 0) continue;
+    for (let x = 0; x < n; x++) order.push(t.id);
+    taken.set(t.id, (taken.get(t.id) ?? 0) + n);
+  }
   return {
     source: "Talents Forever",
     class: c.id,
     name: c.name + " build",
     ranks,
+    order: order.length ? order : undefined,
   };
 }
 
@@ -218,12 +245,14 @@ export function decodeLink(
   throw new Error("Links from " + host + " aren't supported");
 }
 
-/** A legal spend order for final ranks: the main tree first, lower tiers
- * first, each point only once the game would allow it. Null if the ranks
- * can't be reached legally. */
+/** A legal spend order for final ranks. Points follow `guide` (a site's
+ * leveling order) wherever it fits these ranks; the rest go main tree
+ * first, lower tiers first, each point only once the game would allow it.
+ * Null if the ranks can't be reached legally. */
 export function autoOrder(
   ranks: Map<number, number>,
   trees: ImportTree[],
+  guide: number[] = [],
 ): number[] | null {
   const own = trees.filter((t) => t.talents.some((x) => ranks.has(x.id)));
   const target = (tree: ImportTree) =>
@@ -233,6 +262,23 @@ export function autoOrder(
   const spent = new Map<number, number>();
   const order: number[] = [];
   const total = [...ranks.values()].reduce((a, b) => a + b, 0);
+  const where = new Map<number, [ImportTalent, ImportTree]>();
+  for (const tree of own)
+    for (const t of tree.talents) where.set(t.id, [t, tree]);
+  for (const id of guide) {
+    const found = where.get(id);
+    if (!found) continue;
+    const [t, tree] = found;
+    if (
+      (have.get(id) ?? 0) < (ranks.get(id) ?? 0) &&
+      (spent.get(tree.id) ?? 0) >= t.tier * 5 &&
+      prereqsMet(t.requires, (q) => have.get(q) ?? 0)
+    ) {
+      order.push(id);
+      have.set(id, (have.get(id) ?? 0) + 1);
+      spent.set(tree.id, (spent.get(tree.id) ?? 0) + 1);
+    }
+  }
   while (order.length < total) {
     let picked: ImportTalent | undefined, from: ImportTree | undefined;
     for (const tree of own) {

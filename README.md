@@ -40,6 +40,7 @@ Tooltips show the game's spell description for the current and next rank. The te
 
 **Find builds** looks up published builds for the chosen class from sites that allow apps:
 - Talents Forever's most popular community builds, by leveling, PvE and PvP (talentsforever.com/<class>/builds). Their links (`/<class>/<level>/<tree>-<tree>-<tree>-<version>`) carry one rank digit per talent in tier-then-column order. A build whose per-tree points don't match this game version can't be imported.
+- Talents Forever's leveling orders, one per spec (talentsforever.com/<class>/leveling). Their links add an order segment before the version: one symbol per talent (`A–Z a–z 0 5–9`, counted across the trees in the same order as the rank digits), each taking that talent's remaining ranks, or as many as a following 1–4 says. A segment of three legacy-perk digit groups can come before it. Builds from the builds page carry no order, so they follow the leveling order of their main spec wherever it fits, and their other points go main tree first, lower tiers first.
 - ForeverTalent's leveling build (forevertalents.net/builds/).
 
 Icy Veins doesn't let apps read its guide pages, but its *Open in Calculator* links can be pasted into the import box. They import with the guide's spend order (`…/wow-forever/<class>-talent-calculator#tc-<letters>~<version>`): each letter is one point, mapped to a talent through Icy Veins' static talent data, whose `nodeId` is the game's TraitNode ID. Lookups are kept for an hour.
