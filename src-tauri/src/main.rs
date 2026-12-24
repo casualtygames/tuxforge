@@ -9,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tauri::Manager;
+mod addonlist;
 mod api;
 mod archive;
 mod discover;
@@ -37,6 +38,26 @@ fn run(
     }
     if action == "selfupdate" {
         return selfupdate::install();
+    }
+    if action == "reveal" {
+        // Opens the folder holding an exported addon list.
+        let file = PathBuf::from(args.as_str().context("Missing file")?);
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        ensure!(
+            file.is_absolute()
+                && name.starts_with("ForeverForge-addons-")
+                && name.ends_with(".json")
+                && file.is_file(),
+            "Not an exported addon list"
+        );
+        std::process::Command::new("xdg-open")
+            .arg(file.parent().context("No folder")?)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("Could not open the folder")?;
+        return Ok(Value::Null);
     }
     if action == "version" {
         return Ok(json!(selfupdate::current()));
@@ -82,6 +103,7 @@ fn run(
     let game = game::refresh(&base);
     let mut pruned = 0;
     let mut linked = Value::Null;
+    let mut imported = Value::Null;
     match action {
         "path" | "detect" => {
             let dir = config.parent().unwrap();
@@ -108,6 +130,9 @@ fn run(
             linked = discover::link(&base, &args)?;
         }
         "unlink" => discover::unlink(&base, args.as_str().context("Missing addon")?)?,
+        "export" => return addonlist::export(&base),
+        "import_preview" => return addonlist::preview(&base, &args, progress),
+        "import" => imported = addonlist::install(&base, &args, progress)?,
         "uninstall" => uninstall(&base, args.as_str().context("Missing addon")?)?,
         "delete" => delete_backup(&base, args.as_str().context("Missing backup")?)?,
         "prune" => {
@@ -120,7 +145,7 @@ fn run(
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
-    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked}))
+    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported}))
 }
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})

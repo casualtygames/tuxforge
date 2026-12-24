@@ -76,6 +76,21 @@ pub fn load() -> Result<Value> {
     Ok(result)
 }
 
+/// Makes a project known to Review and Install without the catalogue, as
+/// for an imported addon list.
+pub fn remember(id: u64, name: &str) {
+    let mut catalogue = CATALOGUE.lock().unwrap();
+    if !catalogue.iter().any(|e| e.id == id) {
+        catalogue.push(Project {
+            id,
+            name: name.into(),
+            slug: String::new(),
+            downloads: 0,
+            folder: None,
+            folders: vec![],
+        })
+    }
+}
 /// Adds live CurseForge matches to the catalogue so Review can find them.
 pub fn lookup(args: &Value) -> Result<Value> {
     let query = args["query"].as_str().context("Missing search")?;

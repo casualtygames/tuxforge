@@ -6,6 +6,7 @@ developers.
 
 ## Unreleased
 
+- Export your addon list to a file, and import one to install everything on it, for a new PC or to share a setup. Each addon is checked before anything is installed.
 - After an update check, a summary shows how many updates are available and how many addons couldn't be checked, with the reasons one click away.
 
 ## 1.0.1

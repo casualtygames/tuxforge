@@ -18,6 +18,10 @@ Open **Discover** to fetch the [instawow catalogue](https://github.com/layday/in
 
 **Install bundle** downloads again and verifies the reviewed plan. It checks for conflicts before moving any folder, refuses to overwrite existing paths and reverses earlier moves if a later move fails. Every newly managed folder gets a .foreverforge.json membership record. The project appears once under My addons. Updates use newer CurseForge file IDs for these managed releases because modules may have no individual version. All members are backed up and restored together. If the compatible folder set changes between releases, the app blocks the update to prevent accidental ownership changes. Existing unmanaged folders are not adopted automatically.
 
+## Sharing an addon list
+
+On My addons, **Export list** saves `ForeverForge-addons-<date>.json` to your Downloads folder. It lists each mapped addon's CurseForge project and folders, plus the unmapped addons, which can't be reinstalled automatically. **Import list** reads such a file and skips projects that are already installed. It reviews each remaining one exactly as Discover's Review does, then installs the ones that passed with the same verified install. One failure doesn't stop the rest.
+
 ## Safety and scope
 
 - Keyless mode selects the newest stable WoW file tagged with your client version in CFWidget, or failing that an earlier Forever version. This index may lag. Downloads use the public CurseForge website download route with a numeric project and file ID. Only HTTPS ForgeCDN redirects are accepted. This route may change or stop working. The archive must match the indexed size, expected project, folder and a Forever TOC up to your interface. The app compares SHA-256 between check and installation. This detects changed bytes but is not an independent publisher checksum.

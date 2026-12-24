@@ -1,5 +1,6 @@
 import { Discover, type Plan, type Project } from "./Discover";
 import { LinkPanel } from "./Link";
+import { AddonListTools } from "./AddonList";
 import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -308,7 +309,18 @@ function App() {
               : ". It's up to date."),
         );
       else if (action === "unlink") say("Unlinked " + args + ".");
-      else if (action === "uninstall")
+      else if (action === "import") {
+        const r = data.imported as { ok: boolean }[];
+        const ok = r.filter((x) => x.ok).length;
+        say(
+          "Installed " +
+            ok +
+            " of " +
+            r.length +
+            (r.length === 1 ? " addon" : " addons") +
+            ". Restart WoW or /reload to load them.",
+        );
+      } else if (action === "uninstall")
         say("Uninstalled " + args + ". You can reinstall it from Backups.");
       else if (
         action === "restore" &&
@@ -477,6 +489,14 @@ function App() {
                     check: "Checking CurseForge and validating downloads…",
                     update: "Verifying and applying updates…",
                     restore: "Restoring backup…",
+                    import: progress?.total
+                      ? "Installing " +
+                        Math.min(progress.done + 1, progress.total) +
+                        " of " +
+                        progress.total +
+                        (progress.name ? " · " + progress.name : "") +
+                        "…"
+                      : "Installing addons…",
                   } as Record<string, string>
                 )[busy] || "Working…"
               : message}
@@ -526,7 +546,7 @@ function App() {
                 </section>
               );
             })()}
-            <div className="flex justify-between items-center mb-4">
+            <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
               <label className="flex items-center gap-2">
                 <Search />
                 <input
@@ -535,10 +555,17 @@ function App() {
                   onChange={(e) => search(e.target.value)}
                 />
               </label>
-              <button disabled={!!busy} onClick={() => run("scan")}>
-                <HardDrive />
-                Rescan
-              </button>
+              <AddonListTools
+                busy={!!busy}
+                official={official}
+                enabled={!!library.path}
+                run={run}
+              >
+                <button disabled={!!busy} onClick={() => run("scan")}>
+                  <HardDrive />
+                  Rescan
+                </button>
+              </AddonListTools>
             </div>
             <section className="panel overflow-hidden">
               <div className="row heading">
