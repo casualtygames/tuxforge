@@ -291,6 +291,17 @@ select {
   align-items: center;
   gap: 4px 12px;
 }
+/* A plain checkbox and its words, not a framed input box. */
+.ingame label {
+  padding: 0;
+  border: 0;
+  background: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ingame input[type="checkbox"] {
+  width: auto;
+}
 .lookup {
   padding: 12px;
   border: 1px solid rgb(255 255 255 / 0.1);
