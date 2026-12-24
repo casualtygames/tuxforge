@@ -1,6 +1,6 @@
 # ForeverForge
 
-Native Linux manager for World of Warcraft Forever addons. Run the built executable from this directory with `./src-tauri/target/release/foreverforge`. GTK 3, WebKitGTK 4.1, and OpenSSL 3 are needed at runtime. Only the optional official API mode needs secret-tool and a working Secret Service provider.
+Native Linux manager for World of Warcraft Forever addons, released as an AppImage. Download `ForeverForge-<version>-x86_64.AppImage` from [the releases page](https://codeberg.org/casualty/forever-forge/releases), then open it with Gear Lever, or make it executable and run it. FUSE is needed to run AppImages. The AppImage bundles GTK and WebKitGTK. Only the optional official API mode needs secret-tool and a working Secret Service provider.
 
 ## First use
 
@@ -29,7 +29,7 @@ Open **Discover** to fetch the [instawow catalogue](https://github.com/layday/in
 
 ## Development
 
-Use Bun 1.2.18 and stable Rust with GTK 3, WebKitGTK 4.1, librsvg, OpenSSL development headers and pkg-config. Run `bun install --frozen-lockfile`, `bun run tauri dev` or `bun run tauri build --no-bundle`. For an isolated native build on Bazzite, run `bun install --frozen-lockfile` followed by `bash build-linux.sh`. This builds inside a disposable rootless Podman container with the project mounted. It does not install host packages. Run the resulting executable on the host.
+Use Bun 1.2.18 and stable Rust with GTK 3, WebKitGTK 4.1, librsvg, OpenSSL development headers and pkg-config. Run `bun install --frozen-lockfile`, `bun run tauri dev` or `bun run tauri build --no-bundle`. For an isolated native build on Bazzite, run `bun install --frozen-lockfile` followed by `bash build-linux.sh`. This builds and tests inside a disposable rootless Podman container with the project mounted, then packages `src-tauri/target/release/bundle/appimage/ForeverForge_<version>_amd64.AppImage`. It uses the host's Bun and does not install host packages. Tauri's bundler downloads linuxdeploy from GitHub during the build. `bash install-user.sh` installs that AppImage as `~/AppImages/ForeverForge.AppImage` with a menu entry, and removes the plain binary older versions put in `~/.local/bin`. Use either install-user.sh or Gear Lever, not both, or you'll get two menu entries.
 
 Run `cargo test --manifest-path src-tauri/Cargo.toml` after the frontend build. The optional ignored metadata test accepts FORGE_TOC_FIXTURE pointing to a copy of the four original addon directories containing only TOCs. Write tests use temporary synthetic data.
 
@@ -37,7 +37,7 @@ The ignored real_bundles test expects copies of Details! and Bagnon release ZIPs
 
 ## App updates and releases
 
-ForeverForge checks [its Codeberg releases](https://codeberg.org/casualty/forever-forge/releases) when it opens, at most every 6 hours. Settings has a manual check. When a newer release exists, a banner offers Update. Update downloads the binary and its signature from codeberg.org only. It refuses unless the SHA-256 and version match an Ed25519 signature made with the release key, whose public half is built into the app (`src-tauri/src/selfupdate.rs`). It then replaces the running binary and offers a restart.
+ForeverForge checks [its Codeberg releases](https://codeberg.org/casualty/forever-forge/releases) when it opens, at most every 6 hours. Settings has a manual check. When a newer release exists, a banner offers Update. Update downloads the AppImage and its signature from codeberg.org only. It refuses unless the SHA-256 and version match an Ed25519 signature made with the release key, whose public half is built into the app (`src-tauri/src/selfupdate.rs`). It then replaces the AppImage file itself (the path in `$APPIMAGE`) and offers a restart, so this also works for AppImages that Gear Lever manages.
 
 To publish a release, run `bash release.sh 0.2.0`, optionally followed by a notes file. Without one, the notes list the commits since the last release. The script refuses to run with uncommitted changes, off `main`, or with a version that isn't newer. Then it bumps the version, builds and tests, signs, commits, tags, pushes and uploads. It needs:
 

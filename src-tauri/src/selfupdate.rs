@@ -1,6 +1,6 @@
 //! Updates ForeverForge itself from signed Codeberg releases.
 //!
-//! release.sh uploads two assets per release: the Linux binary and a
+//! release.sh uploads two assets per release: the AppImage and a
 //! signature. The signature is Ed25519 over `foreverforge <version> <sha256>`,
 //! made with a key that never leaves the developer's machine. The app only
 //! installs a binary whose hash, version and signature all match, so neither
@@ -10,11 +10,14 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::Digest;
 
 const LATEST: &str = "https://codeberg.org/api/v1/repos/casualty/forever-forge/releases/latest";
-pub const BINARY: &str = "foreverforge-x86_64-linux";
-pub const SIGNATURE: &str = "foreverforge-x86_64-linux.sig";
+/// The release file for a version, as release.sh names it.
+pub fn appimage(version: &str) -> String {
+    format!("ForeverForge-{version}-x86_64.AppImage")
+}
 /// Public half of the release signing key (~/.config/foreverforge-release).
 const PUBLIC_KEY: &str = "036c44f29ea0033e0f921691db67057ba7a8466ff93925d08334a413ff2f02e0";
-const MAX: u64 = 64 << 20;
+// AppImages bundle WebKitGTK, so they are large.
+const MAX: u64 = 256 << 20;
 
 pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -69,7 +72,8 @@ pub fn check() -> Result<Value> {
     let r: Value = response.error_for_status()?.json()?;
     let tag = r["tag_name"].as_str().context("Release has no version")?;
     let version = tag.trim_start_matches('v');
-    let ready = [BINARY, SIGNATURE].iter().all(|n| {
+    let file = appimage(version);
+    let ready = [file.clone(), file + ".sig"].iter().all(|n| {
         r["assets"]
             .as_array()
             .is_some_and(|a| a.iter().any(|x| x["name"] == *n))
@@ -122,17 +126,22 @@ pub fn install() -> Result<Value> {
             .map(String::from)
             .with_context(|| format!("Release is missing {name}"))
     };
-    let binary = download(&c, &asset(BINARY)?, MAX)?;
-    let signature = download(&c, &asset(SIGNATURE)?, 1024)?;
+    let file = appimage(&version);
+    let binary = download(&c, &asset(&file)?, MAX)?;
+    let signature = download(&c, &asset(&(file + ".sig"))?, 1024)?;
     let sha256: String = sha2::Sha256::digest(&binary)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
     verify(&hex(PUBLIC_KEY)?, &version, &sha256, &signature)?;
-    ensure!(binary.starts_with(b"\x7fELF"), "Not a Linux executable");
-    // Replace the running binary: write beside it, then rename over it. The
-    // running process keeps its old copy until it restarts.
-    let exe = std::env::current_exe()?.canonicalize()?;
+    // An ELF file with the type 2 AppImage magic at byte 8.
+    ensure!(
+        binary.starts_with(b"\x7fELF") && binary.get(8..11) == Some(b"AI\x02"),
+        "Not an AppImage"
+    );
+    let exe = target()?;
+    // Write beside it, then rename over it. The running process keeps its
+    // old copy until it restarts.
     let dir = exe.parent().context("Unknown install folder")?;
     let mut tmp = tempfile::Builder::new()
         .prefix(".foreverforge-update")
@@ -146,6 +155,19 @@ pub fn install() -> Result<Value> {
     )?;
     tmp.persist(&exe)?;
     Ok(json!({"version": version}))
+}
+/// The file to replace. Inside an AppImage the running program is an
+/// unpacked copy, so the AppImage runtime's $APPIMAGE names the real file.
+/// Without it (a plain development build), the binary itself is replaced.
+fn target() -> Result<std::path::PathBuf> {
+    match std::env::var_os("APPIMAGE") {
+        Some(p) => {
+            let p = std::path::PathBuf::from(p).canonicalize()?;
+            ensure!(p.is_file(), "AppImage not found at {}", p.display());
+            Ok(p)
+        }
+        None => Ok(std::env::current_exe()?.canonicalize()?),
+    }
 }
 
 #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, signs and publishes a ForeverForge release on Codeberg.
+# Builds, signs and publishes a ForeverForge AppImage release on Codeberg.
 #
 #   bash release.sh 0.2.0 [notes.md]
 #
@@ -19,7 +19,7 @@ notes_file=${2:-}
 repo=casualty/forever-forge
 api=https://codeberg.org/api/v1/repos/$repo
 key=${FOREVERFORGE_SIGNING_KEY:-$HOME/.config/foreverforge-release/signing.pem}
-binary_name=foreverforge-x86_64-linux
+asset=ForeverForge-$version-x86_64.AppImage  # selfupdate::appimage
 
 # Refuse before changing anything.
 [[ -z $(git status --porcelain) ]] || die "commit or stash your changes first"
@@ -57,14 +57,16 @@ awk -v v="$version" 'prev ~ /^name = "foreverforge"$/ && /^version = / { $0 = "v
     src-tauri/Cargo.lock > "$work/Cargo.lock" && cp "$work/Cargo.lock" src-tauri/Cargo.lock
 
 bash build-linux.sh
-cp src-tauri/target/release/foreverforge "$work/$binary_name"
-sha=$(sha256sum "$work/$binary_name" | cut -d' ' -f1)
+built=src-tauri/target/release/bundle/appimage/ForeverForge_${version}_amd64.AppImage
+[[ -f $built ]] || die "build produced no AppImage at $built"
+cp "$built" "$work/$asset"
+sha=$(sha256sum "$work/$asset" | cut -d' ' -f1)
 # Must match selfupdate::message exactly: no trailing newline.
 printf 'foreverforge %s %s' "$version" "$sha" > "$work/message"
-openssl pkeyutl -sign -inkey "$key" -rawin -in "$work/message" -out "$work/$binary_name.sig"
+openssl pkeyutl -sign -inkey "$key" -rawin -in "$work/message" -out "$work/$asset.sig"
 openssl pkey -in "$key" -pubout -out "$work/public.pem"
 openssl pkeyutl -verify -pubin -inkey "$work/public.pem" -rawin -in "$work/message" \
-    -sigfile "$work/$binary_name.sig" >/dev/null || die "signature check failed"
+    -sigfile "$work/$asset.sig" >/dev/null || die "signature check failed"
 
 git commit -qam "Release v$version"
 git tag -a "v$version" -m "ForeverForge $version"
@@ -74,9 +76,9 @@ body=$(jq -n --arg tag "v$version" --arg name "ForeverForge $version" --rawfile 
     '{tag_name: $tag, name: $name, body: $notes}')
 id=$(curl -fsS -H @"$work/auth" -H 'Content-Type: application/json' -d "$body" "$api/releases" | jq -r .id)
 [[ $id =~ ^[0-9]+$ ]] || die "creating the release failed"
-for f in "$binary_name" "$binary_name.sig"; do
+for f in "$asset" "$asset.sig"; do
     curl -fsS -H @"$work/auth" -F "attachment=@$work/$f" "$api/releases/$id/assets?name=$f" >/dev/null ||
         die "uploading $f failed; finish the release at https://codeberg.org/$repo/releases"
 done
 echo "Published https://codeberg.org/$repo/releases/tag/v$version"
-echo "Install it here too with: bash install-user.sh"
+echo "Install it here with Gear Lever, or: bash install-user.sh"
