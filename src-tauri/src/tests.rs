@@ -416,7 +416,7 @@ fn live_link() -> Result<()> {
 }
 
 /// Host programs don't inherit the AppImage's library paths. Meaningful
-/// when run with APPDIR, APPIMAGE and LD_LIBRARY_PATH set (see README).
+/// when run with APPDIR, APPIMAGE and LD_LIBRARY_PATH set.
 #[test]
 fn host_programs_get_a_clean_environment() {
     let out = host_command("env").output().unwrap();
