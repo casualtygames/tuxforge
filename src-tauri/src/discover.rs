@@ -188,7 +188,7 @@ pub fn link(base: &Path, args: &Value) -> Result<Value> {
         project: Some(id),
         ..a.clone()
     };
-    let plan = api::preview(&candidate, temp.path(), public)
+    let plan = api::preview(&candidate, temp.path(), public, api::channel_of(base, id))
         .with_context(|| format!("CurseForge project #{id} doesn't fit {name}"))?;
     let _lock = acquire(base)?;
     // Re-read under the lock in case the folder changed during the download.
@@ -266,7 +266,18 @@ pub fn prepare(base: &Path, args: &Value, install: bool) -> Result<Value> {
         slug,
         ..Default::default()
     };
-    let mut plan = api::preview(&addon, temp.path(), args["official"] != true)?;
+    // A channel the user picked for this review, else the project's saved one.
+    let channel = args["channel"]
+        .as_str()
+        .and_then(api::Channel::parse)
+        .unwrap_or_else(|| api::channel_of(base, id));
+    let mut plan = match api::preview(&addon, temp.path(), args["official"] != true, channel) {
+        Err(e) if !install && e.is::<api::NeedsChannel>() => {
+            let needs = e.downcast_ref::<api::NeedsChannel>().unwrap().0;
+            return Ok(json!({"id":id,"needs":needs.name(),"message":format!("{e:#}")}));
+        }
+        plan => plan?,
+    };
     let names: Vec<String> = serde_json::from_value(plan["folders"].clone())?;
     let mut errors = vec![];
     for name in &names {
@@ -297,6 +308,10 @@ pub fn prepare(base: &Path, args: &Value, install: bool) -> Result<Value> {
         ensure!(errors.is_empty(), "{}", errors.join(", "));
         ensure!(plan == args["plan"], "Package changed. Review it again.");
         publish(base, temp.path(), &names, id)?;
+        // Keep updating on the channel it was installed from.
+        if channel != api::channel_of(base, id) {
+            api::set_channel(base, id, channel)?;
+        }
     }
     Ok(plan)
 }

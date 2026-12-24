@@ -26,6 +26,10 @@ My addons flags addons whose `## Dependencies` / `## RequiredDeps` folders aren'
 
 Filter chips narrow the list to updates, failed checks, unmapped, missing dependency, out of date, or held addons. The list can be sorted by name or by when each folder last changed.
 
+## Beta and alpha releases
+
+Each mapped addon has a **Releases** setting: stable only (the default), beta and stable, or alpha, beta and stable. The newest file allowed by that setting is offered, and prerelease versions are marked Beta or Alpha. When a project has no stable Forever release but does have betas or alphas, the check says so and offers to allow them. Discover's Review does the same. The setting is stored per CurseForge project in `Interface/.foreverforge/channels.json`. An update is refused if the setting changed since the check.
+
 ## Saved settings (WTF)
 
 The Backups page can back up `_forever_/WTF` (UI layouts, keybindings and SavedVariables) to `Interface/.foreverforge/settings/<milliseconds>.zip`, separately from addon backups. Symlinks and special files are left out. Restore first backs up the current WTF, then extracts into a staging folder and swaps it in atomically. Entries must be relative paths without `..`. Unicode is allowed, for realm and character names. Exit WoW completely before restoring, because WoW writes WTF on /reload and logout. Automatic backup cleanup applies to these too, but always keeps the newest.

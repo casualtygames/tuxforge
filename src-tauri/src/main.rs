@@ -138,6 +138,11 @@ fn run(
             wtf::restore(&base, args.as_str().context("Missing settings backup")?)?;
         }
         "settings_delete" => wtf::delete(&base, args.as_str().context("Missing settings backup")?)?,
+        "channel" => {
+            let id = args["project"].as_u64().context("Missing project")?;
+            let channel = args["channel"].as_str().and_then(api::Channel::parse).context("Unknown channel")?;
+            api::set_channel(&base, id, channel)?;
+        }
         "export" => return addonlist::export(&base),
         "import_preview" => return addonlist::preview(&base, &args, progress),
         "dependencies" => return addonlist::dependencies(&base, &args, progress),
@@ -154,7 +159,7 @@ fn run(
         "scan" => (),
         _ => return Err(anyhow!("Unknown operation")),
     }
-    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported,"settings":wtf::list(&base)?,"folders":folders(&base)?}))
+    Ok(json!({"path":base,"addons":scan(&base)?,"history":backups(&base)?,"game":game_info(game),"pruned":pruned,"linked":linked,"imported":imported,"settings":wtf::list(&base)?,"folders":folders(&base)?,"channels":api::channels(&base).into_iter().map(|(id, c)| (id.to_string(), c.name())).collect::<BTreeMap<_, _>>()}))
 }
 fn game_info(g: game::Game) -> Value {
     json!({"version":g.tag(),"interface":g.interface(),"detected":g.detected})

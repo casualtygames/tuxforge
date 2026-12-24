@@ -73,11 +73,108 @@ fn mapping(types: &Value, versions: &Value) -> Result<u64> {
     );
     Ok(ids[0])
 }
-/// How well a stable, available official-API file fits the installed client.
+/// Which release types an addon may update to. Ordered: each allows the
+/// ones before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Channel {
+    #[default]
+    Stable,
+    Beta,
+    Alpha,
+}
+impl Channel {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "stable" | "release" => Some(Self::Stable),
+            "beta" => Some(Self::Beta),
+            "alpha" => Some(Self::Alpha),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+            Self::Alpha => "alpha",
+        }
+    }
+    /// The official API's releaseType: 1 release, 2 beta, 3 alpha.
+    fn official(t: &Value) -> Option<Self> {
+        [Self::Stable, Self::Beta, Self::Alpha].get(t.as_u64()?.checked_sub(1)? as usize).copied()
+    }
+}
+/// Per-project channels chosen by the user, in .foreverforge/channels.json.
+pub fn channels(base: &Path) -> BTreeMap<u64, Channel> {
+    let text = fs::read_to_string(history(base).join("channels.json")).unwrap_or_default();
+    serde_json::from_str::<BTreeMap<String, String>>(&text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(id, c)| Some((id.parse().ok()?, Channel::parse(&c)?)))
+        .filter(|(_, c)| *c != Channel::Stable)
+        .collect()
+}
+pub fn channel_of(base: &Path, id: u64) -> Channel {
+    channels(base).get(&id).copied().unwrap_or_default()
+}
+pub fn set_channel(base: &Path, id: u64, channel: Channel) -> Result<()> {
+    let _lock = acquire(base)?;
+    let mut all = channels(base);
+    if channel == Channel::Stable {
+        all.remove(&id);
+    } else {
+        all.insert(id, channel);
+    }
+    let text: BTreeMap<String, &str> = all.iter().map(|(id, c)| (id.to_string(), c.name())).collect();
+    let dir = history(base);
+    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::NamedTempFile::new_in(&dir)?;
+    fs::write(tmp.path(), serde_json::to_vec_pretty(&text)?)?;
+    tmp.persist(dir.join("channels.json"))?;
+    Ok(())
+}
+/// No release on the addon's channel, but one on a less stable channel.
+#[derive(Debug)]
+pub struct NeedsChannel(pub Channel, pub String);
+impl std::fmt::Display for NeedsChannel {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            f,
+            "Only {} releases are available for Forever up to {}.",
+            self.0.name(),
+            self.1
+        )
+    }
+}
+impl std::error::Error for NeedsChannel {}
+/// The best file allowed by `channel`; if none, whether a less stable
+/// channel would have one.
+fn pick<'a>(
+    files: impl Iterator<Item = (Fit, Channel, &'a Value)> + Clone,
+    channel: Channel,
+    game: game::Game,
+    date: &str,
+) -> Result<(&'a Value, bool, Channel)> {
+    let best = |allowed: Channel| {
+        files
+            .clone()
+            .filter(|(fit, c, _)| *fit != Fit::None && *c <= allowed)
+            .max_by_key(|(fit, _, f)| (*fit, f[date].as_str().map(str::to_owned)))
+    };
+    if let Some((fit, c, f)) = best(channel) {
+        return Ok((f, fit == Fit::Outdated, c));
+    }
+    for wider in [Channel::Beta, Channel::Alpha] {
+        if wider > channel && best(wider).is_some() {
+            return Err(NeedsChannel(wider, game.tag()).into());
+        }
+    }
+    Err(anyhow!("No Forever release up to {} for this project", game.tag()))
+}
+/// How well an available official-API file fits the installed client.
 fn file_fit(f: &Value, id: u64, kind: u64, game: game::Game) -> Fit {
     if !(f["gameId"] == 1
         && f["modId"] == id
-        && f["releaseType"] == 1
+        && Channel::official(&f["releaseType"]).is_some()
         && f["isAvailable"] == true
         && f["isServerPack"] != true)
     {
@@ -168,7 +265,7 @@ impl Api {
             })
             .collect())
     }
-    fn candidate(&self, a: &Addon, dest: &Path) -> Result<Value> {
+    fn candidate(&self, a: &Addon, dest: &Path, channel: Channel) -> Result<Value> {
         let id = a.project.context("Unmapped project")?;
         // Not filtered by game version, so a release for an earlier Forever
         // patch can be the fallback when none targets the installed client.
@@ -176,13 +273,20 @@ impl Api {
             "mods/{id}/files?gameVersionTypeId={}&pageSize=50",
             self.kind
         ))?;
-        let (fit, f) = array(&files)?
-            .iter()
-            .map(|f| (file_fit(f, id, self.kind, game::current()), f))
-            .filter(|(fit, _)| *fit != Fit::None)
-            .max_by_key(|(fit, f)| (*fit, f["fileDate"].as_str()))
-            .context("No verified stable release")?;
-        let outdated = fit == Fit::Outdated;
+        let game = game::current();
+        let files = array(&files)?;
+        let (f, outdated, release) = pick(
+            files.iter().map(|f| {
+                (
+                    file_fit(f, id, self.kind, game),
+                    Channel::official(&f["releaseType"]).unwrap_or(Channel::Alpha),
+                    f,
+                )
+            }),
+            channel,
+            game,
+            "fileDate",
+        )?;
         let file = f["id"].as_u64().context("Missing file ID")?;
         let url = if let Some(u) = f["downloadUrl"].as_str() {
             u.to_string()
@@ -216,41 +320,43 @@ impl Api {
                     .is_some_and(|s| s.eq_ignore_ascii_case(&hash))),
             "Checksum mismatch"
         );
-        inspect_release(&bytes, dest, a, id, file, hash, false, outdated)
+        let mut result = inspect_release(&bytes, dest, a, id, file, hash, false, outdated)?;
+        result["release"] = json!(release.name());
+        result["channel"] = json!(channel.name());
+        Ok(result)
     }
 }
-/// The newest stable CFWidget release for the installed client, or failing
-/// that for an earlier Forever patch. The flag is true for the fallback.
-fn public_file(data: &Value, id: u64, game: game::Game) -> Result<(&Value, bool)> {
+/// The newest CFWidget release on `channel` for the installed client, or
+/// failing that for an earlier Forever patch. Returns the file, whether it's
+/// that fallback, and its own release type.
+fn public_file(data: &Value, id: u64, game: game::Game, channel: Channel) -> Result<(&Value, bool, Channel)> {
     ensure!(data["id"] == id, "CFWidget project mismatch");
-    let (fit, f) = array(&data["files"])?
-        .iter()
-        .filter(|f| {
-            f["type"] == "release"
-                && f["url"].as_str().is_some_and(|s| {
-                    s.starts_with("https://www.curseforge.com/wow/addons/")
-                        && s.ends_with(&format!("/files/{}", f["id"]))
-                })
-        })
-        .map(|f| {
-            let fit = f["versions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|v| game.fit_tag(v.as_str().unwrap_or("")))
-                .max()
-                .unwrap_or(Fit::None);
-            (fit, f)
-        })
-        .filter(|(fit, _)| *fit != Fit::None)
-        .max_by_key(|(fit, f)| (*fit, f["uploaded_at"].as_str()))
-        .with_context(|| {
-            format!(
-                "CFWidget lists no stable Forever release up to {} for this project. Its index may be out of date.",
+    let files = array(&data["files"])?.iter().filter_map(|f| {
+        let release = Channel::parse(f["type"].as_str()?)?;
+        let genuine = f["url"].as_str().is_some_and(|s| {
+            s.starts_with("https://www.curseforge.com/wow/addons/")
+                && s.ends_with(&format!("/files/{}", f["id"]))
+        });
+        let fit = f["versions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|v| game.fit_tag(v.as_str().unwrap_or("")))
+            .max()
+            .unwrap_or(Fit::None);
+        genuine.then_some((fit, release, f))
+    });
+    pick(files, channel, game, "uploaded_at").map_err(|e| {
+        if e.is::<NeedsChannel>() {
+            e
+        } else {
+            anyhow!(
+                "CFWidget lists no {} Forever release up to {} for this project. Its index may be out of date.",
+                channel.name(),
                 game.tag()
             )
-        })?;
-    Ok((f, fit == Fit::Outdated))
+        }
+    })
 }
 fn cdn(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
@@ -278,9 +384,9 @@ impl Provider {
             .build()?;
         Ok(Self::Public(client))
     }
-    fn candidate(&self, a: &Addon, dest: &Path) -> Result<Value> {
+    fn candidate(&self, a: &Addon, dest: &Path, channel: Channel) -> Result<Value> {
         let client = match self {
-            Self::Official(api) => return api.candidate(a, dest),
+            Self::Official(api) => return api.candidate(a, dest, channel),
             Self::Public(c) => c,
         };
         let id = a.project.context("Unmapped project")?;
@@ -293,7 +399,7 @@ impl Provider {
             "Unexpected metadata redirect"
         );
         let data: Value = serde_json::from_reader(response.take(16 << 20))?;
-        let (f, outdated) = public_file(&data, id, game::current())?;
+        let (f, outdated, release) = public_file(&data, id, game::current(), channel)?;
         let file = f["id"].as_u64().context("Missing file ID")?;
         let size = f["filesize"].as_u64().context("Missing size")?;
         ensure!(size > 0 && size <= MAX, "Invalid download size");
@@ -315,7 +421,10 @@ impl Provider {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
-        inspect_release(&bytes, dest, a, id, file, hash, true, outdated)
+        let mut result = inspect_release(&bytes, dest, a, id, file, hash, true, outdated)?;
+        result["release"] = json!(release.name());
+        result["channel"] = json!(channel.name());
+        Ok(result)
     }
 }
 /// Turns a name, slug or CurseForge project URL into a likely CurseForge slug.
@@ -357,7 +466,7 @@ fn public_lookup(client: &Client, id: Option<u64>, slug: Option<String>) -> Resu
     let Some(id) = data["id"].as_u64() else {
         return Ok(vec![]);
     };
-    if data["game"] != "wow" || public_file(&data, id, game::current()).is_err() {
+    if data["game"] != "wow" || public_file(&data, id, game::current(), Channel::Alpha).is_err() {
         return Ok(vec![]);
     }
     let slug = data["urls"]["curseforge"]
@@ -414,13 +523,16 @@ pub fn check(
     let total = addons.len();
     progress(0, total, "");
     let api = Provider::connect(public)?;
+    let chosen = channels(base);
     let mut results = BTreeMap::new();
     for (done, a) in addons.into_iter().enumerate() {
         progress(done, total, &a.name);
         let temp = tempfile::tempdir()?;
-        let result = api
-            .candidate(&a, temp.path())
-            .unwrap_or_else(|e| json!({"error":format!("{e:#}")}));
+        let channel = a.project.and_then(|id| chosen.get(&id)).copied().unwrap_or_default();
+        let result = api.candidate(&a, temp.path(), channel).unwrap_or_else(|e| match e.downcast_ref::<NeedsChannel>() {
+            Some(n) => json!({"error":format!("{e:#}"),"needs":n.0.name(),"channel":channel.name()}),
+            None => json!({"error":format!("{e:#}"),"channel":channel.name()}),
+        });
         results.insert(a.name, result);
     }
     progress(total, total, "");
@@ -440,7 +552,12 @@ pub fn update(base: &Path, selection: BTreeMap<String, Value>) -> Result<()> {
     for (name, expected) in selection {
         let a = inspect(base, &name)?;
         let tmp = tempfile::tempdir_in(work.path())?;
-        let result = api.candidate(&a, tmp.path())?;
+        let channel = expected["channel"].as_str().and_then(Channel::parse).unwrap_or_default();
+        ensure!(
+            a.project.is_some_and(|id| channel_of(base, id) == channel),
+            "Release channel changed. Check again."
+        );
+        let result = api.candidate(&a, tmp.path(), channel)?;
         ensure!(
             result == expected && result["newer"] == true,
             "Release changed. Check again."
@@ -471,7 +588,7 @@ fn verify_mapping() {
     assert_eq!(file_fit(&f, 26120, 43, g), Fit::None);
     let patched = game::Game { patch: 2, ..g };
     assert_eq!(file_fit(&f, 26120, 42, patched), Fit::Outdated);
-    f["releaseType"] = json!(2);
+    f["releaseType"] = json!(4);
     assert_eq!(file_fit(&f, 26120, 42, g), Fit::None)
 }
 #[test]
@@ -481,27 +598,39 @@ fn public_filters() {
 {"id":2,"url":"https://www.curseforge.com/wow/addons/a/files/2","type":"release","versions":["1.15.9"],"uploaded_at":"2"},
 {"id":1,"url":"https://www.curseforge.com/wow/addons/a/files/1","type":"release","versions":["1.60.1"],"uploaded_at":"1"}]});
     let g = game::Game::FALLBACK;
-    assert_eq!(public_file(&data, 1, g).unwrap().0["id"], 1);
-    assert!(public_file(&data, 2, g).is_err());
+    let s = Channel::Stable;
+    assert_eq!(public_file(&data, 1, g, s).unwrap().0["id"], 1);
+    assert!(public_file(&data, 2, g, s).is_err());
+    // Alpha allows the newer alpha file and reports its type.
+    let (f, _, release) = public_file(&data, 1, g, Channel::Alpha).unwrap();
+    assert_eq!((f["id"].as_u64(), release), (Some(3), Channel::Alpha));
+    // Beta doesn't include alphas.
+    assert_eq!(public_file(&data, 1, g, Channel::Beta).unwrap().0["id"], 1);
     // After a patch, a release tagged for the new version wins; until one
     // exists, the newest earlier Forever release is offered as out of date.
     let patched = game::Game { patch: 2, ..g };
-    let (f, outdated) = public_file(&data, 1, patched).unwrap();
+    let (f, outdated, _) = public_file(&data, 1, patched, s).unwrap();
     assert_eq!((f["id"].as_u64(), outdated), (Some(1), true));
     let mut newer = data.clone();
     newer["files"].as_array_mut().unwrap().push(json!(
         {"id":4,"url":"https://www.curseforge.com/wow/addons/a/files/4","type":"release","versions":["1.60.2"],"uploaded_at":"0"}));
-    let (f, outdated) = public_file(&newer, 1, patched).unwrap();
+    let (f, outdated, _) = public_file(&newer, 1, patched, s).unwrap();
     assert_eq!((f["id"].as_u64(), outdated), (Some(4), false));
     // A client older than every tag gets nothing.
     let old = game::Game { patch: 0, ..g };
-    assert!(public_file(&data, 1, old).is_err());
+    assert!(public_file(&data, 1, old, s).is_err());
+    // A beta-only project asks for the beta channel.
+    let betas = json!({"id":5,"files":[
+{"id":9,"url":"https://www.curseforge.com/wow/addons/b/files/9","type":"beta","versions":["1.60.1"],"uploaded_at":"9"}]});
+    let e = public_file(&betas, 5, g, s).unwrap_err();
+    assert_eq!(e.downcast_ref::<NeedsChannel>().map(|n| n.0), Some(Channel::Beta));
+    assert_eq!(public_file(&betas, 5, g, Channel::Beta).unwrap().2, Channel::Beta);
     assert!(!cdn(&"https://forgecdn.net.example.org/a".parse().unwrap()));
     assert!(!cdn(&"http://edge.forgecdn.net/a".parse().unwrap()));
 }
 
-pub fn preview(addon: &Addon, dest: &Path, public: bool) -> Result<Value> {
-    Provider::connect(public)?.candidate(addon, dest)
+pub fn preview(addon: &Addon, dest: &Path, public: bool, channel: Channel) -> Result<Value> {
+    Provider::connect(public)?.candidate(addon, dest, channel)
 }
 
 /// The start of a changelog shipped at the top of an addon folder, such as

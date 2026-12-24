@@ -126,6 +126,7 @@ type Library = {
   history: Backup[];
   settings?: { id: string; size: number }[];
   folders?: string[];
+  channels?: Record<string, string>;
   game?: Game;
 };
 type FileInfo = {
@@ -139,7 +140,18 @@ type FileInfo = {
   error?: string;
   /** An update held back by the user. */
   held?: "pinned" | "skipped";
+  /** The release's type, and the channel it was looked up on. */
+  release?: string;
+  channel?: string;
+  /** Nothing on this channel, but there is on this less stable one. */
+  needs?: string;
 };
+const CHANNELS: [string, string][] = [
+  ["stable", "Stable releases only"],
+  ["beta", "Beta and stable"],
+  ["alpha", "Alpha, beta and stable"],
+];
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 type Check = { kind: number | null; results: Record<string, FileInfo> };
 // A startup check is skipped when the last one finished this recently; its
 // saved results are shown instead.
@@ -241,6 +253,11 @@ function App() {
     [holds, keepHolds] = useState(loadHolds),
     [view, choose] = useState("all"),
     [order, sortBy] = useState(localStorage.getItem("sort") ?? "name");
+  /** Saves an addon's release channel, then checks again to use it. */
+  async function setChannel(project: number, channel: string) {
+    if (await run("channel", { project, channel }))
+      run("check", official ? "official" : "public");
+  }
   function hold(name: string, h: { pin?: boolean; skip?: number }) {
     const next = { ...holds };
     if (h.pin || h.skip !== undefined) next[name] = h;
@@ -428,6 +445,7 @@ function App() {
               : ". It's up to date."),
         );
       else if (action === "unlink") say("Unlinked " + args + ".");
+      else if (action === "channel") say("");
       else if (action === "import") {
         const r = data.imported as { ok: boolean }[];
         const ok = r.filter((x) => x.ok).length;
@@ -788,6 +806,11 @@ function App() {
                         </span>
                         <span>
                           {f?.version || "—"}
+                          {f?.release && f.release !== "stable" && (
+                            <small className="block text-sky-300">
+                              {cap(f.release)}
+                            </small>
+                          )}
                           {f?.outdated && (
                             <small
                               className="block text-orange-300"
@@ -824,13 +847,15 @@ function App() {
                                 ? "Skipped " + check?.results[n]?.version
                                 : f?.held || holds[n]?.pin
                                   ? "Pinned"
-                                  : f?.error
-                                    ? "Review"
-                                    : f?.version
-                                      ? "Current"
-                                      : a.compatible
-                                        ? "Not checked"
-                                        : "Check TOC"}
+                                  : f?.needs
+                                    ? cap(f.needs) + " only"
+                                    : f?.error
+                                      ? "Review"
+                                      : f?.version
+                                        ? "Current"
+                                        : a.compatible
+                                          ? "Not checked"
+                                          : "Check TOC"}
                           </button>
                         )}
                       </div>
@@ -879,6 +904,21 @@ function App() {
                           {f?.error && (
                             <p className="text-orange-300">{f.error}</p>
                           )}
+                          {f?.needs && a.project && (
+                            <div className="flex items-center gap-3 mt-2">
+                              <p>
+                                This addon only publishes {f.needs} releases.
+                                They're less tested than stable ones.
+                              </p>
+                              <button
+                                className="primary shrink-0"
+                                disabled={!!busy}
+                                onClick={() => setChannel(a.project!, f.needs!)}
+                              >
+                                Allow {f.needs} releases
+                              </button>
+                            </div>
+                          )}
                           {!a.project && (
                             <LinkPanel
                               name={n}
@@ -890,6 +930,27 @@ function App() {
                             />
                           )}
                           <div className="flex flex-wrap gap-2 mt-3">
+                            {a.project && (
+                              <label>
+                                <small>Releases</small>
+                                <select
+                                  aria-label={"Release channel for " + n}
+                                  disabled={!!busy}
+                                  value={
+                                    library.channels?.[a.project] ?? "stable"
+                                  }
+                                  onChange={(e) =>
+                                    setChannel(a.project!, e.target.value)
+                                  }
+                                >
+                                  {CHANNELS.map(([v, label]) => (
+                                    <option key={v} value={v}>
+                                      {label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
                             {a.project && (
                               <button
                                 disabled={!!busy}

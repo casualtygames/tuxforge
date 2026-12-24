@@ -25,6 +25,12 @@ export type Plan = {
   file: number;
   outdated?: boolean;
   changelog?: string;
+  /** The release's type and the channel it was reviewed on. */
+  release?: string;
+  channel?: string;
+  /** Instead of a plan: only less stable releases exist. */
+  needs?: string;
+  message?: string;
 };
 type Props = {
   projects: Project[];
@@ -164,11 +170,39 @@ export function Discover({
           </label>
         </div>
       </div>
-      {plan && selected && (
+      {plan?.needs && selected && (
+        <section className="panel p-5 mb-4">
+          <h2>{selected.name}</h2>
+          <p>
+            {plan.message} Beta and alpha releases are less tested than stable
+            ones.
+          </p>
+          <div className="flex gap-2 mt-3">
+            <button
+              className="primary"
+              disabled={!!busy || !enabled}
+              onClick={() =>
+                run("preview", { id: plan.id, official, channel: plan.needs })
+              }
+            >
+              Review the newest {plan.needs}
+            </button>
+            <button disabled={!!busy} onClick={clear}>
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+      {plan && !plan.needs && selected && (
         <section className="panel p-5 mb-4">
           <h2 className="flex items-center gap-2">
             <ShieldCheck className="text-emerald-300" />
             {selected.name} · {plan.version}
+            {plan.release && plan.release !== "stable" && (
+              <span className="text-sky-300 text-sm">
+                {plan.release[0].toUpperCase() + plan.release.slice(1)}
+              </span>
+            )}
           </h2>
           <p>
             {plan.outdated
@@ -222,6 +256,12 @@ export function Discover({
               {e}
             </p>
           ))}
+          {plan.channel && plan.channel !== "stable" && (
+            <p>
+              Updates for this addon will include {plan.channel} releases. You
+              can change that in its row on My addons.
+            </p>
+          )}
           <p>
             Close WoW before installing. Only install addons from authors you
             trust.
@@ -230,7 +270,14 @@ export function Discover({
             <button
               className="primary"
               disabled={!!busy || !!plan.errors.length}
-              onClick={() => run("install", { id: plan.id, official, plan })}
+              onClick={() =>
+                run("install", {
+                  id: plan.id,
+                  official,
+                  plan,
+                  channel: plan.channel,
+                })
+              }
             >
               <ArrowDownToLine />
               {plan.folders.length > 1 ? "Install bundle" : "Install addon"}
