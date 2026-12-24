@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.2.0
+
 - Both specs in game: choose a build for each class's Primary and Secondary talents, and the ForeverForge addon follows whichever spec is active.
 - Your characters on the Talents page: the addon notes each character's level and talents when you log out, and the app shows how far each is through its build, its next talent and any points off the plan. Give a character its own build if it shouldn't follow its class's.
 - Fixed: backups of one folder said "1 folders".
