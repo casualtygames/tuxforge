@@ -1,16 +1,16 @@
 //! The tray icon, and closing the window to it.
 //!
 //! With "close to tray" on (the default), closing the window hides it and
-//! ForeverForge keeps running in the tray: click the icon or choose Show to
-//! bring it back, Quit to exit. The choice is kept in tray.json in the app's
-//! config folder. Without a working tray, closing always quits, so the
-//! window can't vanish with no way back.
+//! ForeverForge keeps running in the tray: left-click the icon to bring it
+//! back, right-click for Show and Quit. The choice is kept in tray.json in
+//! the app's config folder. Without a working tray, closing always quits, so
+//! the window can't vanish with no way back.
+//!
+//! The icon talks to the desktop's tray (StatusNotifierItem, over D-Bus)
+//! through ksni rather than Tauri's tray, which goes through libappindicator:
+//! that never passes clicks to the app, so every click opened the menu.
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-};
 
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
 static TRAY_READY: AtomicBool = AtomicBool::new(false);
@@ -49,30 +49,58 @@ pub fn setup(app: &tauri::AppHandle) {
     {
         CLOSE_TO_TRAY.store(saved, Ordering::Relaxed);
     }
-    // A missing appindicator library panics rather than failing.
-    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> tauri::Result<()> {
-        let show_item = MenuItem::with_id(app, "show", "Show ForeverForge", true, None::<&str>)?;
-        let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-        let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-        let mut tray = TrayIconBuilder::with_id("main")
-            .tooltip("ForeverForge")
-            .menu(&menu)
-            .show_menu_on_left_click(false)
-            .on_menu_event(|app, event| match event.id.as_ref() {
-                "show" => show(app),
-                "quit" => app.exit(0),
-                _ => {}
-            })
-            .on_tray_icon_event(|tray, event| {
-                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                    show(tray.app_handle());
-                }
-            });
-        if let Some(icon) = app.default_window_icon() {
-            tray = tray.icon(icon.clone());
-        }
-        tray.build(app)?;
-        Ok(())
-    }));
-    TRAY_READY.store(matches!(built, Ok(Ok(()))), Ordering::Relaxed);
+    let icon = app
+        .default_window_icon()
+        .map(|i| {
+            // RGBA to the ARGB, big-endian, that the tray expects.
+            let data = i.rgba().chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+            ksni::Icon { width: i.width() as i32, height: i.height() as i32, data }
+        })
+        .into_iter()
+        .collect();
+    // Fails when the desktop has no tray to show it in.
+    let built = ksni::blocking::TrayMethods::spawn(Tray { app: app.clone(), icon });
+    TRAY_READY.store(built.is_ok(), Ordering::Relaxed);
+}
+
+struct Tray {
+    app: tauri::AppHandle,
+    icon: Vec<ksni::Icon>,
+}
+impl ksni::Tray for Tray {
+    fn id(&self) -> String {
+        "foreverforge".into()
+    }
+    fn title(&self) -> String {
+        "ForeverForge".into()
+    }
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        self.icon.clone()
+    }
+    fn tool_tip(&self) -> ksni::ToolTip {
+        ksni::ToolTip { title: "ForeverForge".into(), ..Default::default() }
+    }
+    // Left click.
+    fn activate(&mut self, _x: i32, _y: i32) {
+        show(&self.app);
+    }
+    // Right click.
+    fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+        use ksni::menu::StandardItem;
+        vec![
+            StandardItem {
+                label: "Show ForeverForge".into(),
+                activate: Box::new(|t: &mut Self| show(&t.app)),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Quit".into(),
+                icon_name: "application-exit".into(),
+                activate: Box::new(|t: &mut Self| t.app.exit(0)),
+                ..Default::default()
+            }
+            .into(),
+        ]
+    }
 }

@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Left-clicking the tray icon now opens ForeverForge. Right-click it for Show and Quit.
+
 ## 1.3.2
 
 - Fixed: opening ForeverForge from the applications menu while it was hidden in the tray started a second copy. It now brings the open window back instead.

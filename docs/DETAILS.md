@@ -61,7 +61,7 @@ The Play button opens Battle.net on WoW Forever, ready to press Play. Battle.net
 
 ## Tray
 
-By default, closing the window hides it and ForeverForge stays in the system tray (Tauri's tray icon, through libayatana-appindicator). The tray menu has Show ForeverForge and Quit. Settings → Closing the window switches to quitting on close; the choice is kept in `tray.json` in the app's config folder. If no tray can be created, closing always quits.
+By default, closing the window hides it and ForeverForge stays in the system tray. Left-click the icon to bring the window back; right-click for Show ForeverForge and Quit. The icon is a StatusNotifierItem served over D-Bus with the ksni crate, not Tauri's tray: Tauri's goes through libappindicator, which turns every click into the menu. Opening ForeverForge again while it runs brings the running window forward instead of starting a second copy. Settings → Closing the window switches to quitting on close; the choice is kept in `tray.json` in the app's config folder. If the desktop has no tray host, closing always quits.
 
 ## Addon health
 
