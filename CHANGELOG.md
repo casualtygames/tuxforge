@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.3.3
+
 - Left-clicking the tray icon now opens ForeverForge. Right-click it for Show and Quit.
 
 ## 1.3.2
