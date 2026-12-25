@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.3.2
+
 - Fixed: opening ForeverForge from the applications menu while it was hidden in the tray started a second copy. It now brings the open window back instead.
 
 ## 1.3.1
