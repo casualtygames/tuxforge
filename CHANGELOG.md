@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Fixed: opening ForeverForge from the applications menu while it was hidden in the tray started a second copy. It now brings the open window back instead.
+
 ## 1.3.1
 
 - Fixed: the Play button and game version at the bottom of the sidebar were pushed off screen on long pages like My addons and Discover. The sidebar now stays in view while the page scrolls.

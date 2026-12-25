@@ -286,6 +286,11 @@ fn folders(base: &Path) -> Result<Vec<String>> {
 }
 fn main() {
     tauri::Builder::default()
+        // Opening ForeverForge again while it runs (say, hidden in the tray)
+        // brings the running window forward instead of starting a second copy.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show(app);
+        }))
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
                 window::restore(&w);
