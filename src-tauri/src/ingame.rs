@@ -174,8 +174,6 @@ pub fn installed(base: &Path) -> bool {
 /// account (`_forever_/WTF/Account/*/SavedVariables/ForeverForge.lua`, which
 /// the game writes on logout and /reload). Read only.
 pub fn characters(base: &Path) -> Result<Value> {
-    // An addon written by an older app wouldn't record what's newer.
-    let _ = refresh(base);
     let flavor = base.parent().and_then(Path::parent).context("Unexpected AddOns location")?;
     let accounts = flavor.join("WTF").join("Account");
     let mut found = vec![];

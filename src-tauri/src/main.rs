@@ -118,6 +118,12 @@ fn run(
         },
     };
     let base = root(path.to_str().context("Invalid path")?)?;
+    // The first time this app version runs, bring the in-game addon's code
+    // up to date with it: app updates update the addon too.
+    static ADDON: std::sync::Once = std::sync::Once::new();
+    ADDON.call_once(|| {
+        let _ = ingame::refresh(&base);
+    });
     // Read the installed client version before any TOC or release check.
     let game = game::refresh(&base);
     let mut pruned = 0;

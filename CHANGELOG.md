@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Updating ForeverForge now updates the in-game addon too. WoW loads the new version the next time you log in or /reload.
+
 - Find an item on any character: the Characters page searches every character's bags, bank and equipped gear, with the game's own item icons. Show items on a character card lists what they carry. Log in to each character once (and open the bank) to record it.
 
 ## 1.3.4
