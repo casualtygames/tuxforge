@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.3.4
+
 - Fixed: addons you just updated showed "Not checked". They now show as Current.
 
 ## 1.3.3
