@@ -191,6 +191,61 @@ local function try(f, ...)
   return finish(pcall(f, ...))
 end
 
+-- What a character carries, by item ID: { n = name, q = quality, i = icon
+-- file ID, c = count }. Read only, like everything the addon records.
+local function addItem(into, id, link, icon, quality, count)
+  if not id then return end
+  local item = into[id]
+  if not item then
+    item = { n = link and link:match("%[(.-)%]"), q = quality, i = icon, c = 0 }
+    into[id] = item
+  end
+  item.c = item.c + (count or 1)
+end
+local function addBag(into, bag)
+  local slots = (C_Container and C_Container.GetContainerNumSlots and try(C_Container.GetContainerNumSlots, bag))
+    or (try(GetContainerNumSlots, bag)) or 0
+  for slot = 1, slots do
+    if C_Container and C_Container.GetContainerItemInfo then
+      local info = try(C_Container.GetContainerItemInfo, bag, slot)
+      if type(info) == "table" then
+        addItem(into, info.itemID, info.hyperlink, info.iconFileID, info.quality, info.stackCount)
+      end
+    else
+      local icon, count, _, quality, _, _, link, _, _, id = try(GetContainerItemInfo, bag, slot)
+      addItem(into, id, link, icon, quality, count)
+    end
+  end
+end
+local function bags()
+  local items = {}
+  for bag = 0, NUM_BAG_SLOTS or 4 do addBag(items, bag) end
+  -- The keyring, where the client has one.
+  if HasKey and try(HasKey) then addBag(items, KEYRING_CONTAINER or -2) end
+  return items
+end
+local function equipped()
+  local items = {}
+  for slot = 1, 19 do
+    local id = try(GetInventoryItemID, "player", slot)
+    if id then
+      addItem(items, id, (try(GetInventoryItemLink, "player", slot)),
+        (try(GetInventoryItemTexture, "player", slot)), (try(GetInventoryItemQuality, "player", slot)), 1)
+    end
+  end
+  return items
+end
+-- The bank can only be read while it's open: keep what it held then.
+local bankOpen, bankItems = false, nil
+local function scanBank()
+  if not bankOpen then return end
+  local items = {}
+  addBag(items, BANK_CONTAINER or -1)
+  local first = (NUM_BAG_SLOTS or 4) + 1
+  for bag = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do addBag(items, bag) end
+  bankItems = items
+end
+
 -- Professions and their skill levels.
 local function professions()
   local list = {}
@@ -277,6 +332,9 @@ local function saveCharacter()
     professions = professions(),
     played = playedTotal or old.played,
     playedLevel = playedLevel or old.playedLevel,
+    bags = (try(bags)) or old.bags,
+    bank = bankItems or old.bank,
+    equipped = (try(equipped)) or old.equipped,
     time = time(),
   }
 end
@@ -462,8 +520,22 @@ end
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGOUT")
 pcall(frame.RegisterEvent, frame, "TIME_PLAYED_MSG")
+for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED" }) do
+  pcall(frame.RegisterEvent, frame, event)
+end
 local askedPlayed
 frame:SetScript("OnEvent", function(_, event, name, extra)
+  if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then
+    -- Read once more on close, while the contents are still there.
+    if event == "BANKFRAME_OPENED" then bankOpen = true end
+    pcall(scanBank)
+    if event == "BANKFRAME_CLOSED" then bankOpen = false end
+    return
+  end
+  if event == "PLAYERBANKSLOTS_CHANGED" or event == "BAG_UPDATE_DELAYED" then
+    pcall(scanBank)
+    return
+  end
   if event == "TIME_PLAYED_MSG" then
     playedTotal, playedLevel = name, extra
     -- Every chat frame gets this event too; put /played back after them.

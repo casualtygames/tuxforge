@@ -15,6 +15,7 @@ mod archive;
 mod discover;
 mod game;
 mod health;
+mod icons;
 mod ingame;
 mod launch;
 mod local;
@@ -166,6 +167,7 @@ fn run(
         "ingame_remove" => return ingame::remove(&base),
         "ingame_status" => return Ok(json!(ingame::installed(&base))),
         "ingame_characters" => return ingame::characters(&base),
+        "icons" => return icons::icons(&base, &args),
         "play" => return launch::play(&base),
         "health_fix" => health::fix(&base, args.as_str().context("Missing folder")?)?,
         "export" => return addonlist::export(&base),

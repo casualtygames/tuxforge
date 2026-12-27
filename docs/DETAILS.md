@@ -53,6 +53,8 @@ Icy Veins doesn't let apps read its guide pages, but its *Open in Calculator* li
 
 The addon also saves, for the **Characters** page: race, guild, gold (`GetMoney`), XP and rested XP (`UnitXP`, `UnitXPMax`, `GetXPExhaustion`), zone, whether the character is resting, equipped item level, professions (`GetProfessions`, or the skill list where that doesn't exist) and time played. Time played is asked for once per session with `RequestTimePlayed`; the chat lines `/played` would print are held back while the answer comes in, and put back straight after.
 
+It also records what each character carries, by item ID with name, quality, icon file ID and count: bags and keyring (`C_Container.GetContainerItemInfo`, or `GetContainerItemInfo` on older clients), equipped gear (`GetInventoryItem*`) and the bank. The bank can only be read while it's open, so the addon reads it on `BANKFRAME_OPENED` and while it changes, and keeps the last contents until the next visit. The Characters page searches all of it and shows each character's items. Item icons are read from the game's local storage (the same read-only CASC and BLP reader as talent icons) and saved as PNGs in `~/.cache/foreverforge/icons`, so the storage is opened only for icons not seen before. When the app reads characters, it brings an installed addon's `ForeverForge.lua` up to date with the app's version, keeping its plans.
+
 Apart from that addon, ForeverForge never writes to the game folder, reads game memory or interacts with the running client.
 
 ## Play

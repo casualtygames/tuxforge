@@ -118,15 +118,18 @@ fn table(files: &HashMap<u32, Vec<u8>>, id: u32, layout: Option<u32>) -> Result<
     Ok(t)
 }
 
-/// Where the talent trees last read are kept between runs.
-fn cache_file() -> Option<std::path::PathBuf> {
+/// ForeverForge's cache folder (talent trees, item icons).
+pub fn cache_dir() -> Option<std::path::PathBuf> {
     let dir = std::env::var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .filter(|d| d.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
-    Some(dir.join("foreverforge").join("talents.json"))
+    Some(dir.join("foreverforge"))
 }
-
+/// Where the talent trees last read are kept between runs.
+fn cache_file() -> Option<std::path::PathBuf> {
+    Some(cache_dir()?.join("talents.json"))
+}
 /// The talent trees last read, saved on disk, without checking the game:
 /// shown straight away while `load` checks whether the game changed. Null
 /// if there are none yet.
@@ -140,7 +143,9 @@ pub fn cached() -> Value {
 /// `_forever_/Interface/AddOns` -> the game's talent trees as JSON. Read
 /// again only when the game's build or hotfixes changed since the last read
 /// (kept in memory and on disk); `stamp` in the result changes with them.
-pub fn load(base: &Path) -> Result<Value> {
+/// `_forever_/Interface/AddOns` -> (`_forever_`, the World of Warcraft
+/// folder that holds the game's storage, the product to read from it).
+pub fn locate(base: &Path) -> Result<(&Path, &Path, String)> {
     let flavor = base.parent().and_then(Path::parent).context("Unexpected AddOns location")?;
     let root = flavor.parent().context("Unexpected game location")?;
     let product = fs::read_to_string(flavor.join(".flavor.info"))
@@ -148,6 +153,10 @@ pub fn load(base: &Path) -> Result<Value> {
         .and_then(|t| t.lines().nth(1).map(|l| l.trim().to_string()))
         .filter(|p| !p.is_empty())
         .unwrap_or_else(|| "wowf".into());
+    Ok((flavor, root, product))
+}
+pub fn load(base: &Path) -> Result<Value> {
+    let (flavor, root, product) = locate(base)?;
     let cache_dir = flavor.join("Cache/ADB/enUS");
     let hotfix_file = cache_dir.join("DBCache.bin");
     let stamp = fs::metadata(&hotfix_file)

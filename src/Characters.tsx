@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke, Channel } from "@tauri-apps/api/core";
-import { RefreshCw, Moon } from "lucide-react";
+import { RefreshCw, Moon, Search, Package } from "lucide-react";
 
 /** What the in-game addon saves for each character when they log out. */
 export type Alt = {
@@ -24,8 +24,55 @@ export type Alt = {
   /** Seconds played in total and at this level. */
   played?: number;
   playedLevel?: number;
+  /** What the character carries, by item ID. The bank is as it was the
+   * last time they opened it. */
+  bags?: Record<string, Item>;
+  bank?: Record<string, Item>;
+  equipped?: Record<string, Item>;
   time?: number;
 };
+/** One kind of item: name, quality, icon file ID and how many. */
+type Item = { n?: string; q?: number; i?: number; c?: number };
+const PLACES = [
+  ["bags", "in bags", "Bags"],
+  ["bank", "in the bank", "Bank"],
+  ["equipped", "equipped", "Equipped"],
+] as const;
+
+const QUALITY = [
+  "#9d9d9d",
+  "#ffffff",
+  "#1eff00",
+  "#0070dd",
+  "#a335ee",
+  "#ff8000",
+  "#e6cc80",
+  "#00ccff",
+];
+const quality = (q?: number) => QUALITY[q ?? 1] ?? QUALITY[1];
+
+/** An item icon, read from the game's files, with its count over it. */
+function Icon({
+  item,
+  icons,
+  title,
+}: {
+  item: Item;
+  icons: Record<string, string>;
+  title?: string;
+}) {
+  const url = item.i ? icons[item.i] : undefined;
+  return (
+    <span
+      className="icon"
+      title={title ?? item.n}
+      style={{ borderColor: quality(item.q) }}
+    >
+      {url ? <img src={url} alt="" /> : <Package size={16} />}
+      {(item.c ?? 1) > 1 && <b>{item.c}</b>}
+    </span>
+  );
+}
 
 const CLASS_COLORS: Record<number, string> = {
   1: "#C69B6D",
@@ -90,7 +137,34 @@ const sorts: [string, string, (a: Alt, b: Alt) => number][] = [
 export function Characters({ enabled }: { enabled: boolean }) {
   const [alts, setAlts] = useState<Alt[]>(),
     [error, setError] = useState(""),
-    [sort, setSort] = useState(localStorage.getItem("altsort") ?? "recent");
+    [sort, setSort] = useState(localStorage.getItem("altsort") ?? "recent"),
+    [query, setQuery] = useState(""),
+    [open, setOpen] = useState<string>(),
+    [icons, setIcons] = useState<Record<string, string>>({});
+  // Every item icon any character has, read once from the game's files.
+  const iconIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          (alts ?? []).flatMap((a) =>
+            PLACES.flatMap(([p]) =>
+              Object.values(a[p] ?? {}).flatMap((i) => (i.i ? [i.i] : [])),
+            ),
+          ),
+        ),
+      ].filter((i) => !(i in icons)),
+    [alts],
+  );
+  useEffect(() => {
+    if (!iconIds.length) return;
+    invoke<Record<string, string>>("execute", {
+      action: "icons",
+      args: iconIds,
+      progress: new Channel(),
+    })
+      .then((found) => setIcons((old) => ({ ...old, ...found })))
+      .catch(() => {});
+  }, [iconIds]);
   function load() {
     invoke<Alt[]>("execute", {
       action: "ingame_characters",
@@ -116,6 +190,26 @@ export function Characters({ enabled }: { enabled: boolean }) {
   const totalGold = alts.reduce((n, a) => n + (a.money ?? 0), 0);
   const totalPlayed = alts.reduce((n, a) => n + (a.played ?? 0), 0);
   const ingame = localStorage.getItem("ingame") === "1";
+  // Items whose name has the search in it, with who has how many where.
+  const q = query.trim().toLowerCase();
+  const found = new Map<
+    string,
+    { item: Item; total: number; who: [Alt, string, number][] }
+  >();
+  if (q.length >= 2)
+    for (const a of list)
+      for (const [place, label] of PLACES)
+        for (const [id, item] of Object.entries(a[place] ?? {})) {
+          if (!item.n?.toLowerCase().includes(q)) continue;
+          const f = found.get(id) ?? { item, total: 0, who: [] };
+          f.total += item.c ?? 1;
+          f.who.push([a, label, item.c ?? 1]);
+          found.set(id, f);
+        }
+  const results = [...found.values()].sort((x, y) =>
+    (x.item.n ?? "").localeCompare(y.item.n ?? ""),
+  );
+  const carries = alts.some((a) => a.bags);
   return (
     <>
       <div className="grid grid-cols-3 gap-3 mb-7">
@@ -164,6 +258,43 @@ export function Characters({ enabled }: { enabled: boolean }) {
         </div>
       </div>
       {error && <p className="text-red-300 mb-4">{error}</p>}
+      {carries && (
+        <section className="panel p-4 mb-4">
+          <label className="search">
+            <Search size={16} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Find an item on any character"
+              aria-label="Find an item"
+            />
+          </label>
+          {q.length >= 2 && (
+            <ul className="finds">
+              {!results.length && (
+                <li>No character has an item called that.</li>
+              )}
+              {results.slice(0, 100).map(({ item, total, who }) => (
+                <li key={item.n + "" + item.i}>
+                  <Icon item={{ ...item, c: total }} icons={icons} />
+                  <div>
+                    <div style={{ color: quality(item.q) }}>
+                      {item.n} <small>×{total}</small>
+                    </div>
+                    <small>
+                      {who
+                        .map(
+                          ([a, where, n]) => `${a.name ?? a.key} ${n} ${where}`,
+                        )
+                        .join(" · ")}
+                    </small>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       {!alts.length && (
         <section className="panel p-5">
           <p>
@@ -252,6 +383,37 @@ export function Characters({ enabled }: { enabled: boolean }) {
                     : "—"}
                 </dd>
               </dl>
+              {a.bags && (
+                <button
+                  className="self-start mt-2"
+                  onClick={() => setOpen(open === a.key ? undefined : a.key)}
+                >
+                  {open === a.key ? "Hide items" : "Show items"}
+                </button>
+              )}
+              {open === a.key &&
+                PLACES.map(([place, , heading]) => {
+                  const items = Object.values(a[place] ?? {}).sort(
+                    (x, y) =>
+                      (y.q ?? 0) - (x.q ?? 0) ||
+                      (x.n ?? "").localeCompare(y.n ?? ""),
+                  );
+                  return (
+                    <div key={place} className="mt-2">
+                      <small>
+                        {heading}
+                        {place === "bank" && !a.bank
+                          ? ": open the bank in game once to record it"
+                          : ""}
+                      </small>
+                      <div className="icons">
+                        {items.map((item, n) => (
+                          <Icon key={n} item={item} icons={icons} />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
             </section>
           );
         })}

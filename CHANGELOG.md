@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Find an item on any character: the Characters page searches every character's bags, bank and equipped gear, with the game's own item icons. Show items on a character card lists what they carry. Log in to each character once (and open the bank) to record it.
+
 ## 1.3.4
 
 - Fixed: addons you just updated showed "Not checked". They now show as Current.

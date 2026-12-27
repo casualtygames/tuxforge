@@ -145,6 +145,16 @@ pub fn write(base: &Path, args: &Value) -> Result<Value> {
     Ok(Value::Null)
 }
 
+/// Brings an installed addon's code up to date with this version of the
+/// app, keeping its plans. Nothing happens if it isn't installed.
+pub fn refresh(base: &Path) -> Result<()> {
+    let file = base.join(FOLDER).join("ForeverForge.lua");
+    if installed(base) && std::fs::read_to_string(&file).ok().as_deref() != Some(CODE) {
+        write_file(&file, CODE)?;
+    }
+    Ok(())
+}
+
 /// Removes the addon, if it's the one this app wrote.
 pub fn remove(base: &Path) -> Result<Value> {
     let dir = base.join(FOLDER);
@@ -164,6 +174,8 @@ pub fn installed(base: &Path) -> bool {
 /// account (`_forever_/WTF/Account/*/SavedVariables/ForeverForge.lua`, which
 /// the game writes on logout and /reload). Read only.
 pub fn characters(base: &Path) -> Result<Value> {
+    // An addon written by an older app wouldn't record what's newer.
+    let _ = refresh(base);
     let flavor = base.parent().and_then(Path::parent).context("Unexpected AddOns location")?;
     let accounts = flavor.join("WTF").join("Account");
     let mut found = vec![];
@@ -211,7 +223,15 @@ fn writes_and_removes_only_its_own_folder() -> Result<()> {
     // Ids that could break out of the Lua string are refused.
     assert!(write(&base, &json!({"plans": [], "classes": {"8": {"1": "a\"b"}}})).is_err());
     assert!(installed(&base));
+    // Old code is brought up to date; the plans stay.
+    std::fs::write(base.join(FOLDER).join("ForeverForge.lua"), "-- old")?;
+    refresh(&base)?;
+    assert_eq!(std::fs::read_to_string(base.join(FOLDER).join("ForeverForge.lua"))?, CODE);
+    assert!(std::fs::read_to_string(base.join(FOLDER).join("Build.lua"))?.contains("node = 105958"));
     remove(&base)?;
+    // Not installed: nothing is written.
+    refresh(&base)?;
+    assert!(!base.join(FOLDER).exists());
     assert!(!base.join(FOLDER).exists());
     // A folder the user made is never touched.
     std::fs::create_dir(base.join(FOLDER))?;
