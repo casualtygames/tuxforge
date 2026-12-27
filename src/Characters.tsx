@@ -410,10 +410,15 @@ export function Characters({ enabled }: { enabled: boolean }) {
                 Level {a.level ?? "?"} {a.race} {a.className}
                 {a.itemLevel ? ` · item level ${a.itemLevel}` : ""}
               </p>
-              <p>
-                {a.realm}
-                {a.guild && <> · &lt;{a.guild}&gt;</>}
-              </p>
+              {(a.realm || a.guild) && (
+                <p>
+                  {a.realm}
+                  {a.realm && a.guild && " · "}
+                  {a.guild && (
+                    <span style={{ color: "#40ff40" }}>&lt;{a.guild}&gt;</span>
+                  )}
+                </p>
+              )}
               {a.xpMax ? (
                 <div
                   className="xp"
