@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Fixed: addons you just updated showed "Not checked". They now show as Current.
+
 ## 1.3.3
 
 - Left-clicking the tray icon now opens ForeverForge. Right-click it for Show and Quit.

@@ -493,6 +493,11 @@ function App() {
               !(f.folders ?? []).some((x) => replaced.has(x)),
           ),
         );
+        // What was just installed is the release that was checked: it is
+        // current now, not unchecked.
+        if (action === "update")
+          for (const [n, f] of Object.entries(args as Record<string, FileInfo>))
+            left[n] = { ...f, newer: false };
         verified(
           Object.keys(left).length ? { ...check, results: left } : undefined,
         );
