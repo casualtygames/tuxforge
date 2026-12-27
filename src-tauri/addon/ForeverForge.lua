@@ -256,23 +256,44 @@ local scanner
 local function hex(r, g, b)
   return ("%02x%02x%02x"):format(math.floor((r or 1) * 255 + 0.5), math.floor((g or 1) * 255 + 0.5), math.floor((b or 1) * 255 + 0.5))
 end
+-- Lines other addons add to every tooltip (item counts per character and
+-- the like) and the sell price, which is kept as a number instead.
+local function foreign(t)
+  return t and (t:find("|A:", 1, true) or t:find("^Sell Price"))
+end
+local function keep(lines, t, c, rt, rc)
+  if (t or rt) and not foreign(t) then
+    lines[#lines + 1] = { t = t, c = c, rt = rt ~= "" and rt or nil, rc = rt and rt ~= "" and rc or nil }
+  end
+end
+local function colour(c)
+  if type(c) == "table" then return hex(c.r, c.g, c.b) end
+end
+local SELL_PRICE = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice or 11
 local function describe(link)
-  if not scanner then
-    scanner = CreateFrame("GameTooltip", "ForeverForgeScanTip", nil, "GameTooltipTemplate")
-  end
-  scanner:SetOwner(UIParent, "ANCHOR_NONE")
-  scanner:ClearLines()
-  scanner:SetHyperlink(link)
   local lines = {}
-  for i = 1, math.min(scanner:NumLines() or 0, 40) do
-    local left, right = _G["ForeverForgeScanTipTextLeft" .. i], _G["ForeverForgeScanTipTextRight" .. i]
-    local t = left and left:GetText()
-    local rt = right and right:IsShown() and right:GetText() or nil
-    if t or rt then
-      lines[#lines + 1] = { t = t, c = left and hex(left:GetTextColor()), rt = rt, rc = rt and hex(right:GetTextColor()) }
+  -- The game's own tooltip data: no other addon's lines in it.
+  local data = C_TooltipInfo and C_TooltipInfo.GetHyperlink and try(C_TooltipInfo.GetHyperlink, link)
+  if type(data) == "table" and type(data.lines) == "table" and data.lines[1] then
+    for _, l in ipairs(data.lines) do
+      if l.type ~= SELL_PRICE then
+        keep(lines, l.leftText, colour(l.leftColor), l.rightText, colour(l.rightColor))
+      end
     end
+  else
+    if not scanner then
+      scanner = CreateFrame("GameTooltip", "ForeverForgeScanTip", nil, "GameTooltipTemplate")
+    end
+    scanner:SetOwner(UIParent, "ANCHOR_NONE")
+    scanner:ClearLines()
+    scanner:SetHyperlink(link)
+    for i = 1, math.min(scanner:NumLines() or 0, 40) do
+      local left, right = _G["ForeverForgeScanTipTextLeft" .. i], _G["ForeverForgeScanTipTextRight" .. i]
+      local rt = right and right:IsShown() and right:GetText() or nil
+      keep(lines, left and left:GetText(), left and hex(left:GetTextColor()), rt, rt and hex(right:GetTextColor()))
+    end
+    scanner:Hide()
   end
-  scanner:Hide()
   -- Not loaded from the server yet: try again next time.
   if not lines[1] or not lines[1].t or lines[1].t:find("Retrieving") then return end
   return lines
@@ -281,9 +302,10 @@ local function describeItems()
   ForeverForgeDB.items = ForeverForgeDB.items or {}
   local known = ForeverForgeDB.items
   for id, link in pairs(links) do
-    if not known[id] then
+    -- f: how the tooltip was read; older reads are read again.
+    if not known[id] or known[id].f ~= 2 then
       local lines = (try(describe, link))
-      if lines then known[id] = { lines = lines, v = (select(11, try(GetItemInfo, link))) } end
+      if lines then known[id] = { f = 2, lines = lines, v = (select(11, try(GetItemInfo, link))) } end
     end
   end
   -- Forget items no character has any more.

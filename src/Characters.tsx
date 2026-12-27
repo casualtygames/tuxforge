@@ -96,7 +96,10 @@ function Icon({
 function Tooltip({ tip, about }: { tip: Tip; about?: Described }) {
   const lines = Object.entries(about?.lines ?? {})
     .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([, l]) => l);
+    .map(([, l]) => l)
+    // Saved by an older addon: other addons' lines and the sell price,
+    // which is shown below instead.
+    .filter((l) => !l.t?.includes("|A:") && !l.t?.startsWith("Sell Price"));
   // Beside the cursor, on whichever side has room.
   const left = tip.x > window.innerWidth - 340;
   const up = tip.y > window.innerHeight / 2;
@@ -112,7 +115,7 @@ function Tooltip({ tip, about }: { tip: Tip; about?: Described }) {
     >
       {lines.length ? (
         lines.map((l, n) => (
-          <div key={n} className={n === 0 ? "name" : ""}>
+          <div key={n} className={n === 0 ? "tipname" : ""}>
             <span style={{ color: n === 0 ? quality(tip.item.q) : "#" + l.c }}>
               {plain(l.t)}
             </span>
@@ -121,7 +124,7 @@ function Tooltip({ tip, about }: { tip: Tip; about?: Described }) {
         ))
       ) : (
         <>
-          <div className="name" style={{ color: quality(tip.item.q) }}>
+          <div className="tipname" style={{ color: quality(tip.item.q) }}>
             {tip.item.n}
           </div>
           <div className="text-zinc-400">

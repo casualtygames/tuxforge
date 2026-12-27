@@ -528,6 +528,6 @@ aside button.play:hover:not(:disabled) {
   justify-content: space-between;
   gap: 16px;
 }
-.tooltip .name {
+.tooltip .tipname {
   font-size: 15px;
 }
