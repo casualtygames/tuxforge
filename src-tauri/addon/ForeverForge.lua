@@ -204,10 +204,12 @@ local function addItem(into, id, link, icon, quality, count)
   end
   item.c = item.c + (count or 1)
 end
-local function addBag(into, bag)
-  local slots = (C_Container and C_Container.GetContainerNumSlots and try(C_Container.GetContainerNumSlots, bag))
+local function slots(bag)
+  return (C_Container and C_Container.GetContainerNumSlots and try(C_Container.GetContainerNumSlots, bag))
     or (try(GetContainerNumSlots, bag)) or 0
-  for slot = 1, slots do
+end
+local function addBag(into, bag)
+  for slot = 1, slots(bag) do
     if C_Container and C_Container.GetContainerItemInfo then
       local info = try(C_Container.GetContainerItemInfo, bag, slot)
       if type(info) == "table" then
@@ -220,6 +222,8 @@ local function addBag(into, bag)
   end
 end
 local function bags()
+  -- The backpack always has slots: none means the bags can't be read now.
+  if slots(0) == 0 then return end
   local items = {}
   for bag = 0, NUM_BAG_SLOTS or 4 do addBag(items, bag) end
   -- The keyring, where the client has one.
@@ -236,6 +240,17 @@ local function equipped()
     end
   end
   return items
+end
+-- What the bags and gear held the last time they could be read. By the
+-- time the game says it's logging out they read as empty, so that save
+-- uses these.
+local bagItems, gearItems
+local function scanBags()
+  local b = bags()
+  if b then bagItems = b end
+end
+local function scanGear()
+  gearItems = equipped()
 end
 -- The bank can only be read while it's open: keep what it held then.
 local bankOpen, bankItems = false, nil
@@ -367,7 +382,7 @@ local function quietPlayed(on)
   end
 end
 
-local function saveCharacter()
+local function saveCharacter(leaving)
   if not (C_Traits and C_ClassTalents) then return end
   local key = characterKey()
   if not key then return end
@@ -384,6 +399,10 @@ local function saveCharacter()
   end
   ForeverForgeDB.characters = ForeverForgeDB.characters or {}
   local old = ForeverForgeDB.characters[key] or {}
+  if not leaving then
+    pcall(scanBags)
+    pcall(scanGear)
+  end
   local _, ilvl = try(GetAverageItemLevel)
   ForeverForgeDB.characters[key] = {
     name = UnitName("player"),
@@ -406,9 +425,9 @@ local function saveCharacter()
     professions = professions(),
     played = playedTotal or old.played,
     playedLevel = playedLevel or old.playedLevel,
-    bags = (try(bags)) or old.bags,
+    bags = bagItems or old.bags,
     bank = bankItems or old.bank,
-    equipped = (try(equipped)) or old.equipped,
+    equipped = gearItems or old.equipped,
     time = time(),
   }
   pcall(describeItems)
@@ -595,7 +614,7 @@ end
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGOUT")
 pcall(frame.RegisterEvent, frame, "TIME_PLAYED_MSG")
-for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED" }) do
+for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
 local askedPlayed
@@ -609,6 +628,11 @@ frame:SetScript("OnEvent", function(_, event, name, extra)
   end
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "BAG_UPDATE_DELAYED" then
     pcall(scanBank)
+    if event == "BAG_UPDATE_DELAYED" then pcall(scanBags) end
+    return
+  end
+  if event == "PLAYER_EQUIPMENT_CHANGED" then
+    pcall(scanGear)
     return
   end
   if event == "TIME_PLAYED_MSG" then
@@ -623,7 +647,7 @@ frame:SetScript("OnEvent", function(_, event, name, extra)
     return
   end
   if event == "PLAYER_LOGOUT" then
-    pcall(saveCharacter)
+    pcall(saveCharacter, true)
     return
   end
   if event == "PLAYER_ENTERING_WORLD" then

@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Fixed: characters' bags and gear showed as empty after logging out or closing the game. The addon now saves what they held just before you left.
+
 ## 1.4.0
 
 - Updating ForeverForge now updates the in-game addon too. WoW loads the new version the next time you log in or /reload.
