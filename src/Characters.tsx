@@ -51,26 +51,91 @@ const QUALITY = [
 ];
 const quality = (q?: number) => QUALITY[q ?? 1] ?? QUALITY[1];
 
+/** An item's tooltip as the game shows it, read by the in-game addon. */
+type Described = {
+  v?: number;
+  lines?: Record<string, { t?: string; c?: string; rt?: string; rc?: string }>;
+};
+type Tip = { id: string; item: Item; x: number; y: number };
+/** Game text without its colour codes and inline textures. */
+function plain(s = "") {
+  return s
+    .replace(/\|c[0-9a-f]{8}/gi, "")
+    .replace(/\|r/g, "")
+    .replace(/\|T[^|]*\|t/g, "")
+    .replace(/\|n/g, "\n");
+}
+
 /** An item icon, read from the game's files, with its count over it. */
 function Icon({
+  id,
   item,
   icons,
-  title,
+  tip,
 }: {
+  id: string;
   item: Item;
   icons: Record<string, string>;
-  title?: string;
+  tip: (t?: Tip) => void;
 }) {
   const url = item.i ? icons[item.i] : undefined;
   return (
     <span
       className="icon"
-      title={title ?? item.n}
       style={{ borderColor: quality(item.q) }}
+      onMouseMove={(e) => tip({ id, item, x: e.clientX, y: e.clientY })}
+      onMouseLeave={() => tip(undefined)}
     >
-      {url ? <img src={url} alt="" /> : <Package size={16} />}
+      {url ? <img src={url} alt={item.n ?? ""} /> : <Package size={16} />}
       {(item.c ?? 1) > 1 && <b>{item.c}</b>}
     </span>
+  );
+}
+
+/** The tooltip that follows the cursor over an item. */
+function Tooltip({ tip, about }: { tip: Tip; about?: Described }) {
+  const lines = Object.entries(about?.lines ?? {})
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([, l]) => l);
+  // Beside the cursor, on whichever side has room.
+  const left = tip.x > window.innerWidth - 340;
+  const up = tip.y > window.innerHeight / 2;
+  return (
+    <div
+      className="tooltip"
+      style={{
+        left: left ? undefined : tip.x + 16,
+        right: left ? window.innerWidth - tip.x + 16 : undefined,
+        top: up ? undefined : tip.y + 16,
+        bottom: up ? window.innerHeight - tip.y + 16 : undefined,
+      }}
+    >
+      {lines.length ? (
+        lines.map((l, n) => (
+          <div key={n} className={n === 0 ? "name" : ""}>
+            <span style={{ color: n === 0 ? quality(tip.item.q) : "#" + l.c }}>
+              {plain(l.t)}
+            </span>
+            {l.rt && <span style={{ color: "#" + l.rc }}>{plain(l.rt)}</span>}
+          </div>
+        ))
+      ) : (
+        <>
+          <div className="name" style={{ color: quality(tip.item.q) }}>
+            {tip.item.n}
+          </div>
+          <div className="text-zinc-400">
+            The rest of this tooltip is recorded the next time this character
+            logs out or types /reload.
+          </div>
+        </>
+      )}
+      {!!about?.v && (
+        <div>
+          <span>Sell Price: {gold(about.v)}</span>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -140,7 +205,9 @@ export function Characters({ enabled }: { enabled: boolean }) {
     [sort, setSort] = useState(localStorage.getItem("altsort") ?? "recent"),
     [query, setQuery] = useState(""),
     [open, setOpen] = useState<string>(),
-    [icons, setIcons] = useState<Record<string, string>>({});
+    [icons, setIcons] = useState<Record<string, string>>({}),
+    [about, setAbout] = useState<Record<string, Described>>({}),
+    [tip, setTip] = useState<Tip>();
   // Every item icon any character has, read once from the game's files.
   const iconIds = useMemo(
     () =>
@@ -175,6 +242,13 @@ export function Characters({ enabled }: { enabled: boolean }) {
         setAlts(a);
         setError("");
       })
+      .then(() =>
+        invoke<Record<string, Described>>("execute", {
+          action: "ingame_items",
+          args: null,
+          progress: new Channel(),
+        }).then(setAbout, () => {}),
+      )
       .catch((e) => {
         setAlts([]);
         setError(String(e));
@@ -194,14 +268,14 @@ export function Characters({ enabled }: { enabled: boolean }) {
   const q = query.trim().toLowerCase();
   const found = new Map<
     string,
-    { item: Item; total: number; who: [Alt, string, number][] }
+    { id: string; item: Item; total: number; who: [Alt, string, number][] }
   >();
   if (q.length >= 2)
     for (const a of list)
       for (const [place, label] of PLACES)
         for (const [id, item] of Object.entries(a[place] ?? {})) {
           if (!item.n?.toLowerCase().includes(q)) continue;
-          const f = found.get(id) ?? { item, total: 0, who: [] };
+          const f = found.get(id) ?? { id, item, total: 0, who: [] };
           f.total += item.c ?? 1;
           f.who.push([a, label, item.c ?? 1]);
           found.set(id, f);
@@ -274,9 +348,14 @@ export function Characters({ enabled }: { enabled: boolean }) {
               {!results.length && (
                 <li>No character has an item called that.</li>
               )}
-              {results.slice(0, 100).map(({ item, total, who }) => (
+              {results.slice(0, 100).map(({ id, item, total, who }) => (
                 <li key={item.n + "" + item.i}>
-                  <Icon item={{ ...item, c: total }} icons={icons} />
+                  <Icon
+                    id={id}
+                    item={{ ...item, c: total }}
+                    icons={icons}
+                    tip={setTip}
+                  />
                   <div>
                     <div style={{ color: quality(item.q) }}>
                       {item.n} <small>×{total}</small>
@@ -393,8 +472,8 @@ export function Characters({ enabled }: { enabled: boolean }) {
               )}
               {open === a.key &&
                 PLACES.map(([place, , heading]) => {
-                  const items = Object.values(a[place] ?? {}).sort(
-                    (x, y) =>
+                  const items = Object.entries(a[place] ?? {}).sort(
+                    ([, x], [, y]) =>
                       (y.q ?? 0) - (x.q ?? 0) ||
                       (x.n ?? "").localeCompare(y.n ?? ""),
                   );
@@ -407,8 +486,14 @@ export function Characters({ enabled }: { enabled: boolean }) {
                           : ""}
                       </small>
                       <div className="icons">
-                        {items.map((item, n) => (
-                          <Icon key={n} item={item} icons={icons} />
+                        {items.map(([id, item]) => (
+                          <Icon
+                            key={id}
+                            id={id}
+                            item={item}
+                            icons={icons}
+                            tip={setTip}
+                          />
                         ))}
                       </div>
                     </div>
@@ -424,6 +509,7 @@ export function Characters({ enabled }: { enabled: boolean }) {
           of the addon. Log in to them once to fill in the rest.
         </p>
       )}
+      {tip && <Tooltip tip={tip} about={about[tip.id]} />}
     </>
   );
 }

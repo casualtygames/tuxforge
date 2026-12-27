@@ -174,6 +174,7 @@ fn run(
         "ingame_status" => return Ok(json!(ingame::installed(&base))),
         "ingame_characters" => return ingame::characters(&base),
         "icons" => return icons::icons(&base, &args),
+        "ingame_items" => return ingame::items(&base),
         "play" => return launch::play(&base),
         "health_fix" => health::fix(&base, args.as_str().context("Missing folder")?)?,
         "export" => return addonlist::export(&base),

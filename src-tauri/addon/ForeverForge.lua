@@ -193,8 +193,10 @@ end
 
 -- What a character carries, by item ID: { n = name, q = quality, i = icon
 -- file ID, c = count }. Read only, like everything the addon records.
+local links = {}
 local function addItem(into, id, link, icon, quality, count)
   if not id then return end
+  if link then links[id] = link end
   local item = into[id]
   if not item then
     item = { n = link and link:match("%[(.-)%]"), q = quality, i = icon, c = 0 }
@@ -244,6 +246,56 @@ local function scanBank()
   local first = (NUM_BAG_SLOTS or 4) + 1
   for bag = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do addBag(items, bag) end
   bankItems = items
+end
+
+-- Each item's tooltip as the game shows it, read once from a hidden
+-- tooltip and shared by all characters: ForeverForgeDB.items[id] =
+-- { v = sell price in copper, lines = { { t = left text, c = colour,
+-- rt = right text, rc = colour }, ... } }.
+local scanner
+local function hex(r, g, b)
+  return ("%02x%02x%02x"):format(math.floor((r or 1) * 255 + 0.5), math.floor((g or 1) * 255 + 0.5), math.floor((b or 1) * 255 + 0.5))
+end
+local function describe(link)
+  if not scanner then
+    scanner = CreateFrame("GameTooltip", "ForeverForgeScanTip", nil, "GameTooltipTemplate")
+  end
+  scanner:SetOwner(UIParent, "ANCHOR_NONE")
+  scanner:ClearLines()
+  scanner:SetHyperlink(link)
+  local lines = {}
+  for i = 1, math.min(scanner:NumLines() or 0, 40) do
+    local left, right = _G["ForeverForgeScanTipTextLeft" .. i], _G["ForeverForgeScanTipTextRight" .. i]
+    local t = left and left:GetText()
+    local rt = right and right:IsShown() and right:GetText() or nil
+    if t or rt then
+      lines[#lines + 1] = { t = t, c = left and hex(left:GetTextColor()), rt = rt, rc = rt and hex(right:GetTextColor()) }
+    end
+  end
+  scanner:Hide()
+  -- Not loaded from the server yet: try again next time.
+  if not lines[1] or not lines[1].t or lines[1].t:find("Retrieving") then return end
+  return lines
+end
+local function describeItems()
+  ForeverForgeDB.items = ForeverForgeDB.items or {}
+  local known = ForeverForgeDB.items
+  for id, link in pairs(links) do
+    if not known[id] then
+      local lines = (try(describe, link))
+      if lines then known[id] = { lines = lines, v = (select(11, try(GetItemInfo, link))) } end
+    end
+  end
+  -- Forget items no character has any more.
+  local held = {}
+  for _, c in pairs(ForeverForgeDB.characters or {}) do
+    for _, place in ipairs({ "bags", "bank", "equipped" }) do
+      for id in pairs(type(c[place]) == "table" and c[place] or {}) do held[id] = true end
+    end
+  end
+  for id in pairs(known) do
+    if not held[id] then known[id] = nil end
+  end
 end
 
 -- Professions and their skill levels.
@@ -337,6 +389,7 @@ local function saveCharacter()
     equipped = (try(equipped)) or old.equipped,
     time = time(),
   }
+  pcall(describeItems)
 end
 
 local function layout(count, hasWarning)

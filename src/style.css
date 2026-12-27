@@ -508,3 +508,26 @@ aside button.play:hover:not(:disabled) {
     0 0 2px #000,
     0 0 2px #000;
 }
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  max-width: 320px;
+  min-width: 200px;
+  padding: 8px 10px;
+  border: 1px solid rgb(148 163 184 / 0.55);
+  border-radius: 5px;
+  background: rgb(9 12 30 / 0.96);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  white-space: pre-line;
+}
+.tooltip > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.tooltip .name {
+  font-size: 15px;
+}

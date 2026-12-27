@@ -170,22 +170,31 @@ pub fn installed(base: &Path) -> bool {
     managed(&base.join(FOLDER))
 }
 
-/// The characters the addon has seen, from its saved settings in each WoW
-/// account (`_forever_/WTF/Account/*/SavedVariables/ForeverForge.lua`, which
-/// the game writes on logout and /reload). Read only.
-pub fn characters(base: &Path) -> Result<Value> {
+/// The addon's saved settings in each WoW account
+/// (`_forever_/WTF/Account/*/SavedVariables/ForeverForge.lua`, which the
+/// game writes on logout and /reload). Read only.
+fn saved(base: &Path) -> Result<Vec<Value>> {
     let flavor = base.parent().and_then(Path::parent).context("Unexpected AddOns location")?;
     let accounts = flavor.join("WTF").join("Account");
-    let mut found = vec![];
+    let mut out = vec![];
     for account in std::fs::read_dir(&accounts).into_iter().flatten().flatten() {
         let file = account.path().join("SavedVariables").join("ForeverForge.lua");
         let Ok(meta) = std::fs::metadata(&file) else { continue };
-        if !meta.is_file() || meta.len() > 4 << 20 {
+        if !meta.is_file() || meta.len() > 16 << 20 {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&file) else { continue };
-        let Ok(vars) = savedvars::parse(&text) else { continue };
-        let Some(chars) = vars["ForeverForgeDB"]["characters"].as_object() else { continue };
+        let Ok(mut vars) = savedvars::parse(&text) else { continue };
+        out.push(vars["ForeverForgeDB"].take());
+    }
+    Ok(out)
+}
+
+/// The characters the addon has seen, from every account.
+pub fn characters(base: &Path) -> Result<Value> {
+    let mut found = vec![];
+    for db in saved(base)? {
+        let Some(chars) = db["characters"].as_object() else { continue };
         for (key, c) in chars {
             if !c.is_object() {
                 continue;
@@ -198,6 +207,18 @@ pub fn characters(base: &Path) -> Result<Value> {
     // Most recently played first.
     found.sort_by(|a, b| b["time"].as_f64().unwrap_or(0.0).total_cmp(&a["time"].as_f64().unwrap_or(0.0)));
     Ok(json!(found))
+}
+
+/// The tooltips the addon read for the items characters carry, by item ID,
+/// from every account.
+pub fn items(base: &Path) -> Result<Value> {
+    let mut out = serde_json::Map::new();
+    for mut db in saved(base)? {
+        if let Value::Object(items) = db["items"].take() {
+            out.extend(items);
+        }
+    }
+    Ok(Value::Object(out))
 }
 
 #[test]
