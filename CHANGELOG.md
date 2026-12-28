@@ -9,6 +9,7 @@ developers.
 - In game, a scrolling list beside the talent window shows every talent left in your build, with the level each is due. Hover a talent for its tooltip. /ff list hides or shows it.
 - Fixed: a character's gold showed as 0c after logging out or closing the game. The addon now keeps the gold it last saw while you played.
 - Character cards list one profession per line.
+- Removed the Skills button from character cards: WoW Forever's client doesn't share the Skills window's list, so it never had anything to show. Professions are still listed on each card.
 
 ## 1.5.0
 

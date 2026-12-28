@@ -374,27 +374,6 @@ local function describeItems()
   end
 end
 
--- Every line of the Skills window, by group as the game shows them:
--- { { name, level, max, group }, ... }. A group folded away in game keeps
--- what was last seen in it.
-local function skills(old)
-  if not (GetNumSkillLines and GetSkillLineInfo) then return end
-  local list, folded, group = {}, {}, nil
-  for i = 1, (try(GetNumSkillLines) or 0) do
-    local name, header, expanded, level, _, _, max = try(GetSkillLineInfo, i)
-    if header then
-      group = name
-      if not expanded then folded[name] = true end
-    elseif name then
-      list[#list + 1] = { name = name, level = level, max = max, group = group }
-    end
-  end
-  for _, s in pairs(type(old) == "table" and old or {}) do
-    if type(s) == "table" and s.group and folded[s.group] then list[#list + 1] = s end
-  end
-  if list[1] then return list end
-end
-
 -- The character sheet's numbers, with gear and buffs as they were.
 local function round(n)
   if type(n) == "number" then return math.floor(n * 100 + 0.5) / 100 end
@@ -464,10 +443,9 @@ local function professions()
   end
   return list
 end
-local statsNow, skillsNow, professionsNow
+local statsNow, professionsNow
 local function scanStats(old)
   statsNow = (try(stats)) or statsNow
-  skillsNow = (try(skills, skillsNow or (old and old.skills))) or skillsNow
   local p = try(professions)
   -- None at all while the skill list can't be read: keep the last.
   if p and (p[1] or (GetNumSkillLines and (try(GetNumSkillLines) or 0) > 0)) then professionsNow = p end
@@ -551,7 +529,6 @@ local function saveCharacter(leaving)
     bank = bankItems or old.bank,
     equipped = gearItems or old.equipped,
     stats = statsNow or old.stats,
-    skills = skillsNow or old.skills,
     time = time(),
   }
   pcall(describeItems)

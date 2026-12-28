@@ -541,28 +541,3 @@ aside button.play:hover:not(:disabled) {
 .alt .sheet dl {
   margin-top: 2px;
 }
-.skills {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-.skill {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0 8px;
-  font-size: 0.875rem;
-}
-.skill .bar {
-  grid-column: 1 / -1;
-  height: 4px;
-  margin: 2px 0 3px;
-  border-radius: 2px;
-  background: rgb(255 255 255 / 0.08);
-  overflow: hidden;
-}
-.skill .bar span {
-  display: block;
-  height: 100%;
-  background: #3b82f6;
-}

@@ -31,11 +31,6 @@ export type Alt = {
   equipped?: Record<string, Item>;
   /** The character sheet's numbers, with gear and buffs at the time. */
   stats?: Stats;
-  /** Every line of the game's Skills window. */
-  skills?: Record<
-    string,
-    { name?: string; level?: number; max?: number; group?: string }
-  >;
   time?: number;
 };
 type Stats = Partial<
@@ -163,43 +158,6 @@ function StatSheet({ s }: { s: Stats }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-/** The Skills window: groups in the game's order, with a bar per skill. */
-function SkillList({ skills }: { skills: NonNullable<Alt["skills"]> }) {
-  const groups = new Map<string, NonNullable<Alt["skills"]>[string][]>();
-  for (const [, k] of Object.entries(skills).sort(
-    ([a], [b]) => Number(a) - Number(b),
-  )) {
-    const g = k.group ?? "Other";
-    groups.set(g, [...(groups.get(g) ?? []), k]);
-  }
-  return (
-    <div className="skills">
-      {[...groups].map(([group, list]) => (
-        <div key={group}>
-          <small>{group}</small>
-          {list.map((k) => (
-            <div key={k.name} className="skill">
-              <span>{k.name}</span>
-              <span className="text-zinc-400">
-                {k.max && k.max > 1 ? `${k.level}/${k.max}` : ""}
-              </span>
-              {k.max && k.max > 1 ? (
-                <div className="bar">
-                  <span
-                    style={{
-                      width:
-                        Math.min(100, ((k.level ?? 0) / k.max) * 100) + "%",
-                    }}
-                  />
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ))}
     </div>
   );
 }
@@ -374,7 +332,7 @@ const sorts: [string, string, (a: Alt, b: Alt) => number][] = [
   ["name", "Name", (a, b) => (a.name ?? a.key).localeCompare(b.name ?? b.key)],
 ];
 
-type Tab = "items" | "stats" | "skills";
+type Tab = "items" | "stats";
 
 export function Characters({ enabled }: { enabled: boolean }) {
   const [alts, setAlts] = useState<Alt[]>(),
@@ -649,7 +607,6 @@ export function Characters({ enabled }: { enabled: boolean }) {
                   [
                     ["items", "Items", !!a.bags],
                     ["stats", "Stats", !!a.stats],
-                    ["skills", "Skills", !!a.skills],
                   ] as const
                 )
                   .filter(([, , has]) => has)
@@ -673,9 +630,6 @@ export function Characters({ enabled }: { enabled: boolean }) {
               </div>
               {open?.key === a.key && open.tab === "stats" && a.stats && (
                 <StatSheet s={a.stats} />
-              )}
-              {open?.key === a.key && open.tab === "skills" && a.skills && (
-                <SkillList skills={a.skills} />
               )}
               {open?.key === a.key &&
                 open.tab === "items" &&
