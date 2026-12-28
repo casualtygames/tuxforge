@@ -48,17 +48,29 @@ status:SetJustifyH("LEFT")
 -- One planned point: its icon and a line of text, with the talent's
 -- tooltip on hover. Used by the panel and by the list beside the talent
 -- window.
-local function pointRow(parent, width)
+-- A tall row has a big icon, the talent on one line and its level and tree
+-- below.
+local function pointRow(parent, width, tall)
   local row = CreateFrame("Frame", nil, parent)
-  row:SetSize(width, 22)
+  row:SetSize(width, tall and 44 or 22)
   row:EnableMouse(true)
+  row.tall = tall and true or false
   row.icon = row:CreateTexture(nil, "ARTWORK")
-  row.icon:SetSize(20, 20)
+  row.icon:SetSize(tall and 38 or 20, tall and 38 or 20)
   row.icon:SetPoint("LEFT")
   row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
   row.text:SetPoint("RIGHT")
   row.text:SetJustifyH("LEFT")
+  row.text:SetWordWrap(false)
+  if tall then
+    row.text:SetPoint("BOTTOMLEFT", row.icon, "RIGHT", 8, 1)
+    row.detail = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.detail:SetPoint("TOPLEFT", row.icon, "RIGHT", 8, -2)
+    row.detail:SetPoint("RIGHT")
+    row.detail:SetJustifyH("LEFT")
+  else
+    row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+  end
   row:SetScript("OnEnter", function(self)
     if not self.point then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -83,7 +95,12 @@ local function fillRow(row, p, n)
   row.icon:SetTexture(p.icon)
   local ready = levelNow >= p.level and unspentNow >= n
   local color = ready and "|cff1eff00" or "|cffa0a0a0"
-  row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
+  if row.tall then
+    row.text:SetText(("%s %d/%d"):format(p.name, p.rank, p.max))
+    row.detail:SetText(("%sLevel %d|r  |cff8fc5ff%s|r"):format(color, p.level, p.tree))
+  else
+    row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
+  end
   row.icon:SetDesaturated(not ready)
 end
 
@@ -703,12 +720,18 @@ local listTitle = list:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 listTitle:SetPoint("TOPLEFT", 10, -8)
 listTitle:SetPoint("RIGHT", -10, 0)
 listTitle:SetJustifyH("LEFT")
+local listPlan = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+listPlan:SetPoint("TOPLEFT", listTitle, "BOTTOMLEFT", 0, -3)
+listPlan:SetPoint("RIGHT", -10, 0)
+listPlan:SetJustifyH("LEFT")
+listPlan:SetWordWrap(false)
 local listStatus = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-listStatus:SetPoint("TOPLEFT", listTitle, "BOTTOMLEFT", 0, -3)
+listStatus:SetPoint("TOPLEFT", listPlan, "BOTTOMLEFT", 0, -2)
 listStatus:SetPoint("RIGHT", -10, 0)
 listStatus:SetJustifyH("LEFT")
 local scroll = CreateFrame("ScrollFrame", "ForeverForgeListScroll", list, "UIPanelScrollFrameTemplate")
-scroll:SetPoint("TOPLEFT", 8, -44)
+scroll:SetPoint("TOPLEFT", listStatus, "BOTTOMLEFT", -2, -8)
+scroll:SetPoint("LEFT", 8, 0)
 scroll:SetPoint("BOTTOMRIGHT", -28, 8)
 local content = CreateFrame("Frame", nil, scroll)
 content:SetSize(LIST_WIDTH - 36, 1)
@@ -735,7 +758,8 @@ function placeList()
     list:SetPoint("TOPRIGHT", spells, "TOPLEFT", -2, 0)
     list:SetPoint("BOTTOMRIGHT", spells, "BOTTOMLEFT", -2, 0)
   end
-  listTitle:SetText("Next talents  |cffa0a0a0" .. plan.name .. "|r")
+  listTitle:SetText("Next talents")
+  listPlan:SetText("|cffa0a0a0" .. plan.name .. "|r")
   if #remaining == 0 then
     listStatus:SetText("Build complete.")
   else
@@ -745,15 +769,15 @@ function placeList()
   for i, p in ipairs(remaining) do
     local row = listRows[i]
     if not row then
-      row = pointRow(content, LIST_WIDTH - 36)
-      row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
+      row = pointRow(content, LIST_WIDTH - 36, true)
+      row:SetPoint("TOPLEFT", 0, -(i - 1) * 48)
       listRows[i] = row
     end
     fillRow(row, p, i)
     row:Show()
   end
   for i = #remaining + 1, #listRows do listRows[i]:Hide() end
-  content:SetHeight(math.max(1, #remaining * 24))
+  content:SetHeight(math.max(1, #remaining * 48))
   list:Show()
 end
 
