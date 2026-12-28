@@ -7,6 +7,10 @@ local planSpec = 1 -- which talents it's for: 1 the game's Primary, 2 its Second
 local upcomingPoint -- the next planned point, whether or not it can be taken yet
 local canSpend = false -- the panel only shows while this is true
 local placeGlow -- defined with the talent window glow below
+local placeList -- defined with the list beside the talent window below
+local remaining = {} -- every planned point not taken yet, in order
+local unspentNow, levelNow = 0, 1
+local counted = false -- remaining is filled in for the current plan
 local schedule -- recounts shortly after a change
 local SHOWN = 4 -- upcoming points listed
 local FIRST_LEVEL = 10
@@ -41,11 +45,12 @@ status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
 status:SetPoint("RIGHT", -10, 0)
 status:SetJustifyH("LEFT")
 
-local rows = {}
-for i = 1, SHOWN do
-  local row = CreateFrame("Frame", nil, frame)
-  row:SetSize(260, 22)
-  row:SetPoint("TOPLEFT", i == 1 and status or rows[i - 1], "BOTTOMLEFT", 0, i == 1 and -5 or -2)
+-- One planned point: its icon and a line of text, with the talent's
+-- tooltip on hover. Used by the panel and by the list beside the talent
+-- window.
+local function pointRow(parent, width)
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetSize(width, 22)
   row:EnableMouse(true)
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(20, 20)
@@ -68,6 +73,24 @@ for i = 1, SHOWN do
     GameTooltip:Show()
   end)
   row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return row
+end
+
+-- Fills a row for the n-th point still to take: green once you're high
+-- enough and have the points, grey before.
+local function fillRow(row, p, n)
+  row.point = p
+  row.icon:SetTexture(p.icon)
+  local ready = levelNow >= p.level and unspentNow >= n
+  local color = ready and "|cff1eff00" or "|cffa0a0a0"
+  row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
+  row.icon:SetDesaturated(not ready)
+end
+
+local rows = {}
+for i = 1, SHOWN do
+  local row = pointRow(frame, 260)
+  row:SetPoint("TOPLEFT", i == 1 and status or rows[i - 1], "BOTTOMLEFT", 0, i == 1 and -5 or -2)
   rows[i] = row
 end
 
@@ -521,7 +544,9 @@ end
 
 local function refresh()
   upcomingPoint, canSpend = nil, false
+  remaining, counted = {}, false
   if placeGlow then placeGlow() end
+  if placeList then placeList() end
   local className, _, classID = UnitClass("player")
   plan, planSpec = choosePlan(classID)
   if not plan or not plan.points then
@@ -551,13 +576,15 @@ local function refresh()
     p.level = FIRST_LEVEL + i - 1
     if (ranks[p.node] or 0) >= p.rank then
       if #upcoming == 0 then followed = i end
-    elseif #upcoming < SHOWN then
-      upcoming[#upcoming + 1] = p
+    else
+      if #upcoming < SHOWN then upcoming[#upcoming + 1] = p end
+      remaining[#remaining + 1] = p
     end
   end
   local level = UnitLevel("player")
   local earned = math.max(0, math.min(level, 60) - FIRST_LEVEL + 1)
   local unspent = math.max(0, earned - spent)
+  unspentNow, levelNow = unspent, level
   local off = 0
   for node, r in pairs(ranks) do
     off = off + math.max(0, r - (planned[node] or 0))
@@ -568,20 +595,14 @@ local function refresh()
     status:SetText(("%d of %d points follow the plan · %s"):format(followed, #plan.points,
       unspent > 0 and ("|cff1eff00%d to spend|r"):format(unspent) or "none to spend"))
   end
-  for i, p in ipairs(upcoming) do
-    local row = rows[i]
-    row.point = p
-    row.icon:SetTexture(p.icon)
-    local ready = level >= p.level and unspent >= i
-    local color = ready and "|cff1eff00" or "|cffa0a0a0"
-    row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
-    row.icon:SetDesaturated(not ready)
-  end
+  for i, p in ipairs(upcoming) do fillRow(rows[i], p, i) end
   -- The panel only shows while there's a point to spend. The glow always
   -- marks the next talent, grey until a point is available.
   upcomingPoint = upcoming[1]
   canSpend = unspent > 0 and upcomingPoint ~= nil
+  counted = true
   placeGlow()
+  placeList()
   if off > 0 then
     warning:SetText(("%d point%s spent outside this plan."):format(off, off == 1 and " is" or "s are"))
   end
@@ -658,6 +679,82 @@ function placeGlow()
   for _, ring in ipairs(rings) do ring:SetVertexColor(c[1], c[2], c[3]) end
   arrow:SetVertexColor(c[1], c[2], c[3])
   glow:Show()
+end
+
+-- A scrolling list of every talent still to take, docked beside the game's
+-- talent window while it's open. Its own frame; Blizzard's aren't changed.
+local LIST_WIDTH = 300
+local list = CreateFrame("Frame", "ForeverForgeList", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+list:Hide()
+list:SetWidth(LIST_WIDTH)
+list:SetClampedToScreen(true)
+list:EnableMouse(true)
+if list.SetBackdrop then
+  list:SetBackdrop({
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 14,
+    insets = { left = 3, right = 3, top = 3, bottom = 3 },
+  })
+  list:SetBackdropColor(0.05, 0.06, 0.12, 0.95)
+  list:SetBackdropBorderColor(0.4, 0.42, 0.5, 1)
+end
+local listTitle = list:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+listTitle:SetPoint("TOPLEFT", 10, -8)
+listTitle:SetPoint("RIGHT", -10, 0)
+listTitle:SetJustifyH("LEFT")
+local listStatus = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+listStatus:SetPoint("TOPLEFT", listTitle, "BOTTOMLEFT", 0, -3)
+listStatus:SetPoint("RIGHT", -10, 0)
+listStatus:SetJustifyH("LEFT")
+local scroll = CreateFrame("ScrollFrame", "ForeverForgeListScroll", list, "UIPanelScrollFrameTemplate")
+scroll:SetPoint("TOPLEFT", 8, -44)
+scroll:SetPoint("BOTTOMRIGHT", -28, 8)
+local content = CreateFrame("Frame", nil, scroll)
+content:SetSize(LIST_WIDTH - 36, 1)
+scroll:SetScrollChild(content)
+local listRows = {}
+
+function placeList()
+  local talents = talentsFrame()
+  local spells = _G.PlayerSpellsFrame
+  if not talents or not plan or not counted or not spells or ForeverForgeDB.noList then
+    list:Hide()
+    return
+  end
+  -- Beside the window, on whichever side has room.
+  list:ClearAllPoints()
+  list:SetFrameStrata(spells:GetFrameStrata() or "HIGH")
+  list:SetScale(spells:GetEffectiveScale() / UIParent:GetEffectiveScale())
+  local right = (spells:GetRight() or 0) * spells:GetEffectiveScale()
+  local screen = (UIParent:GetRight() or 0) * UIParent:GetEffectiveScale()
+  if right + LIST_WIDTH * spells:GetEffectiveScale() <= screen then
+    list:SetPoint("TOPLEFT", spells, "TOPRIGHT", 2, 0)
+    list:SetPoint("BOTTOMLEFT", spells, "BOTTOMRIGHT", 2, 0)
+  else
+    list:SetPoint("TOPRIGHT", spells, "TOPLEFT", -2, 0)
+    list:SetPoint("BOTTOMRIGHT", spells, "BOTTOMLEFT", -2, 0)
+  end
+  listTitle:SetText("Next talents  |cffa0a0a0" .. plan.name .. "|r")
+  if #remaining == 0 then
+    listStatus:SetText("Build complete.")
+  else
+    listStatus:SetText(("%d point%s to go · %s"):format(#remaining, #remaining == 1 and "" or "s",
+      unspentNow > 0 and ("|cff1eff00%d to spend|r"):format(unspentNow) or "none to spend"))
+  end
+  for i, p in ipairs(remaining) do
+    local row = listRows[i]
+    if not row then
+      row = pointRow(content, LIST_WIDTH - 36)
+      row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
+      listRows[i] = row
+    end
+    fillRow(row, p, i)
+    row:Show()
+  end
+  for i = #remaining + 1, #listRows do listRows[i]:Hide() end
+  content:SetHeight(math.max(1, #remaining * 24))
+  list:Show()
 end
 
 local pending = false
@@ -845,6 +942,7 @@ local HELP = {
   "/ff lock, /ff unlock — stop or allow dragging the panel",
   "/ff reset — move the panel back to its starting place",
   "/ff minimap — show or hide the minimap button",
+  "/ff list — show or hide the list of next talents beside the talent window",
 }
 
 SLASH_FOREVERFORGE1 = "/foreverforge"
@@ -860,6 +958,10 @@ SlashCmdList.FOREVERFORGE = function(msg)
     ForeverForgeDB.minimapHidden = not ForeverForgeDB.minimapHidden
     button:SetShown(not ForeverForgeDB.minimapHidden)
     print("ForeverForge: minimap button " .. (ForeverForgeDB.minimapHidden and "hidden. /ff minimap brings it back." or "shown."))
+  elseif msg == "list" then
+    ForeverForgeDB.noList = not ForeverForgeDB.noList
+    placeList()
+    print("ForeverForge: talent list " .. (ForeverForgeDB.noList and "hidden. /ff list brings it back." or "shown beside the talent window."))
   elseif msg == "" or msg == "show" or msg == "hide" or msg == "toggle" then
     setShown(msg == "show" or (msg ~= "hide" and ForeverForgeDB.hidden == true))
   else
