@@ -4,7 +4,6 @@
 
 local plan -- the build this character follows in its active spec, from ForeverForgeBuilds
 local planSpec = 1 -- which talents it's for: 1 the game's Primary, 2 its Secondary
-local nextPoint -- the next planned point, while there's a point to spend
 local upcomingPoint -- the next planned point, whether or not it can be taken yet
 local canSpend = false -- the panel only shows while this is true
 local placeGlow -- defined with the talent window glow below
@@ -521,7 +520,7 @@ local function layout(count, hasWarning)
 end
 
 local function refresh()
-  nextPoint, upcomingPoint, canSpend = nil, nil, false
+  upcomingPoint, canSpend = nil, false
   if placeGlow then placeGlow() end
   local className, _, classID = UnitClass("player")
   plan, planSpec = choosePlan(classID)
@@ -578,11 +577,10 @@ local function refresh()
     row.text:SetText(("%sLv %d|r  %s %d/%d  |cff8fc5ff%s|r"):format(color, p.level, p.name, p.rank, p.max, p.tree))
     row.icon:SetDesaturated(not ready)
   end
-  -- Only point at a talent, or show the panel, while there's a point to
-  -- spend on it.
+  -- The panel only shows while there's a point to spend. The glow always
+  -- marks the next talent, grey until a point is available.
   upcomingPoint = upcoming[1]
   canSpend = unspent > 0 and upcomingPoint ~= nil
-  nextPoint = canSpend and upcomingPoint or nil
   placeGlow()
   if off > 0 then
     warning:SetText(("%d point%s spent outside this plan."):format(off, off == 1 and " is" or "s are"))
@@ -603,8 +601,10 @@ local glow = CreateFrame("Frame", nil, UIParent)
 glow:Hide()
 glow:SetFrameStrata("HIGH")
 -- Cyan, a colour the talent window doesn't use (green means available,
--- gold maxed, grey locked). Two layers for a stronger glow.
+-- gold maxed, grey locked). Grey while there's no point to spend. Two
+-- layers for a stronger glow.
 local GLOW = { 0.15, 0.85, 1 }
+local WAIT = { 0.6, 0.6, 0.6 }
 local rings = {}
 for i = 1, 2 do
   local ring = glow:CreateTexture(nil, "OVERLAY")
@@ -641,8 +641,8 @@ end
 
 function placeGlow()
   local talents = talentsFrame()
-  local button = talents and nextPoint and talents.GetTalentButtonByNodeID
-    and talents:GetTalentButtonByNodeID(nextPoint.node)
+  local button = talents and upcomingPoint and talents.GetTalentButtonByNodeID
+    and talents:GetTalentButtonByNodeID(upcomingPoint.node)
   if not button or not button:IsVisible() then
     glow:Hide()
     return
@@ -654,6 +654,9 @@ function placeGlow()
   glow:SetFrameLevel(button:GetFrameLevel() + 10)
   rings[1]:SetSize(size * 2.1, size * 2.1)
   rings[2]:SetSize(size * 1.8, size * 1.8)
+  local c = canSpend and GLOW or WAIT
+  for _, ring in ipairs(rings) do ring:SetVertexColor(c[1], c[2], c[3]) end
+  arrow:SetVertexColor(c[1], c[2], c[3])
   glow:Show()
 end
 

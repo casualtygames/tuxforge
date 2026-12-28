@@ -7,6 +7,7 @@ developers.
 ## Unreleased
 
 - Character cards have Stats and Skills: the character sheet (health, attributes, melee, ranged, spell and defense numbers, resistances) and every skill from the game's Skills window, such as weapon skills, defense, professions and languages, with progress bars. Log in to each character once to record them.
+- In game, the talent window now always marks your next talent. The glow and arrow are grey while you have no point to spend and turn blue when you do.
 
 ## 1.4.1
 
