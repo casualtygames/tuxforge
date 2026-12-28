@@ -335,6 +335,71 @@ local function describeItems()
   end
 end
 
+-- Every line of the Skills window, by group as the game shows them:
+-- { { name, level, max, group }, ... }. A group folded away in game keeps
+-- what was last seen in it.
+local function skills(old)
+  if not (GetNumSkillLines and GetSkillLineInfo) then return end
+  local list, folded, group = {}, {}, nil
+  for i = 1, (try(GetNumSkillLines) or 0) do
+    local name, header, expanded, level, _, _, max = try(GetSkillLineInfo, i)
+    if header then
+      group = name
+      if not expanded then folded[name] = true end
+    elseif name then
+      list[#list + 1] = { name = name, level = level, max = max, group = group }
+    end
+  end
+  for _, s in pairs(type(old) == "table" and old or {}) do
+    if type(s) == "table" and s.group and folded[s.group] then list[#list + 1] = s end
+  end
+  if list[1] then return list end
+end
+
+-- The character sheet's numbers, with gear and buffs as they were.
+local function round(n)
+  if type(n) == "number" then return math.floor(n * 100 + 0.5) / 100 end
+end
+local function best(f, from, to)
+  local top
+  for school = from, to do
+    local v = try(f, school)
+    if type(v) == "number" and (not top or v > top) then top = v end
+  end
+  return top
+end
+local function stats()
+  local s = {}
+  for i, name in ipairs({ "strength", "agility", "stamina", "intellect", "spirit" }) do
+    s[name] = select(2, try(UnitStat, "player", i))
+  end
+  s.health = try(UnitHealthMax, "player")
+  s.power = try(UnitPowerMax, "player")
+  s.powerType = select(2, try(UnitPowerType, "player"))
+  s.armor = select(2, try(UnitArmor, "player"))
+  local base, plus, minus = try(UnitAttackPower, "player")
+  if base then s.attackPower = base + (plus or 0) + (minus or 0) end
+  base, plus, minus = try(UnitRangedAttackPower, "player")
+  if base and base > 0 then s.rangedAttackPower = base + (plus or 0) + (minus or 0) end
+  local low, high = try(UnitDamage, "player")
+  s.damageLow, s.damageHigh = round(low), round(high)
+  s.speed = round((try(UnitAttackSpeed, "player")))
+  s.crit = round((try(GetCritChance)))
+  s.rangedCrit = round((try(GetRangedCritChance)))
+  s.spellCrit = round(best(GetSpellCritChance, 2, 7))
+  s.spellPower = best(GetSpellBonusDamage, 2, 7)
+  s.healing = try(GetSpellBonusHealing)
+  s.hit = round((try(GetHitModifier)))
+  s.spellHit = round((try(GetSpellHitModifier)))
+  s.dodge = round((try(GetDodgeChance)))
+  s.parry = round((try(GetParryChance)))
+  s.block = round((try(GetBlockChance)))
+  for i, name in ipairs({ "fire", "nature", "frost", "shadow", "arcane" }) do
+    s[name] = select(2, try(UnitResistance, "player", i + 1))
+  end
+  if s.health then return s end
+end
+
 -- Professions and their skill levels.
 local function professions()
   local list = {}
@@ -359,6 +424,14 @@ local function professions()
     end
   end
   return list
+end
+local statsNow, skillsNow, professionsNow
+local function scanStats(old)
+  statsNow = (try(stats)) or statsNow
+  skillsNow = (try(skills, skillsNow or (old and old.skills))) or skillsNow
+  local p = try(professions)
+  -- None at all while the skill list can't be read: keep the last.
+  if p and (p[1] or (GetNumSkillLines and (try(GetNumSkillLines) or 0) > 0)) then professionsNow = p end
 end
 
 -- Time played, asked for once a session without the chat lines /played
@@ -402,6 +475,7 @@ local function saveCharacter(leaving)
   if not leaving then
     pcall(scanBags)
     pcall(scanGear)
+    pcall(scanStats, old)
   end
   local _, ilvl = try(GetAverageItemLevel)
   ForeverForgeDB.characters[key] = {
@@ -422,12 +496,14 @@ local function saveCharacter(leaving)
     zone = (try(GetRealZoneText)),
     subzone = (try(GetSubZoneText)),
     itemLevel = type(ilvl) == "number" and math.floor(ilvl + 0.5) or old.itemLevel,
-    professions = professions(),
+    professions = professionsNow or old.professions,
     played = playedTotal or old.played,
     playedLevel = playedLevel or old.playedLevel,
     bags = bagItems or old.bags,
     bank = bankItems or old.bank,
     equipped = gearItems or old.equipped,
+    stats = statsNow or old.stats,
+    skills = skillsNow or old.skills,
     time = time(),
   }
   pcall(describeItems)
@@ -614,7 +690,7 @@ end
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGOUT")
 pcall(frame.RegisterEvent, frame, "TIME_PLAYED_MSG")
-for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED" }) do
+for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
 local askedPlayed
@@ -631,8 +707,9 @@ frame:SetScript("OnEvent", function(_, event, name, extra)
     if event == "BAG_UPDATE_DELAYED" then pcall(scanBags) end
     return
   end
-  if event == "PLAYER_EQUIPMENT_CHANGED" then
-    pcall(scanGear)
+  if event == "PLAYER_EQUIPMENT_CHANGED" or event == "SKILL_LINES_CHANGED" then
+    if event == "PLAYER_EQUIPMENT_CHANGED" then pcall(scanGear) end
+    pcall(scanStats)
     return
   end
   if event == "TIME_PLAYED_MSG" then
@@ -649,6 +726,10 @@ frame:SetScript("OnEvent", function(_, event, name, extra)
   if event == "PLAYER_LOGOUT" then
     pcall(saveCharacter, true)
     return
+  end
+  if event == "PLAYER_LEVEL_UP" and C_Timer then
+    -- The new level's stats arrive a moment later.
+    C_Timer.After(2, function() pcall(scanStats) end)
   end
   if event == "PLAYER_ENTERING_WORLD" then
     hookTalents()

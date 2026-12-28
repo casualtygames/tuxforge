@@ -14,7 +14,7 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 - **Import builds.** Browse popular community builds and leveling orders from Talents Forever, or paste links from Talents Forever, ForeverTalent or Icy Veins.
 - **Follow your build in game.** An optional small addon shows your next talent while you level and makes it glow in the talent window. It follows a build per spec, and the app shows each of your characters' progress.
 - **Spot broken addons.** A health check finds addons WoW won't load, like folders unpacked one level too deep, and fixes them in one click.
-- **See all your characters.** Level, gold, rested XP, professions and time played for every character in one place, plus what's in their bags, bank and gear, with a search across all of them.
+- **See all your characters.** Level, gold, rested XP, stats, skills, professions and time played for every character in one place, plus what's in their bags, bank and gear, with a search across all of them.
 - **Play.** Open Battle.net on WoW Forever, ready to play, straight from the app.
 - **Back up your settings.** Save and restore your UI layouts, keybindings and addon settings.
 - **Share your setup.** Export your addon list and install it all on another PC.

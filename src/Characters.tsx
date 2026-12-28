@@ -29,8 +29,180 @@ export type Alt = {
   bags?: Record<string, Item>;
   bank?: Record<string, Item>;
   equipped?: Record<string, Item>;
+  /** The character sheet's numbers, with gear and buffs at the time. */
+  stats?: Stats;
+  /** Every line of the game's Skills window. */
+  skills?: Record<
+    string,
+    { name?: string; level?: number; max?: number; group?: string }
+  >;
   time?: number;
 };
+type Stats = Partial<
+  Record<
+    | "strength"
+    | "agility"
+    | "stamina"
+    | "intellect"
+    | "spirit"
+    | "health"
+    | "power"
+    | "armor"
+    | "attackPower"
+    | "rangedAttackPower"
+    | "damageLow"
+    | "damageHigh"
+    | "speed"
+    | "crit"
+    | "rangedCrit"
+    | "spellCrit"
+    | "spellPower"
+    | "healing"
+    | "hit"
+    | "spellHit"
+    | "dodge"
+    | "parry"
+    | "block"
+    | "fire"
+    | "nature"
+    | "frost"
+    | "shadow"
+    | "arcane",
+    number
+  > & { powerType: string }
+>;
+const POWER: Record<string, string> = {
+  MANA: "Mana",
+  RAGE: "Rage",
+  ENERGY: "Energy",
+  FOCUS: "Focus",
+};
+const pct = (n?: number) => (n === undefined ? undefined : n.toFixed(2) + "%");
+/** The character sheet, in groups; empty rows and groups are left out. */
+function StatSheet({ s }: { s: Stats }) {
+  const groups: [string, [string, string | number | undefined][]][] = [
+    [
+      "Base",
+      [
+        ["Health", s.health],
+        [POWER[s.powerType ?? ""] ?? "Power", s.power],
+        ["Strength", s.strength],
+        ["Agility", s.agility],
+        ["Stamina", s.stamina],
+        ["Intellect", s.intellect],
+        ["Spirit", s.spirit],
+      ],
+    ],
+    [
+      "Melee",
+      [
+        [
+          "Damage",
+          s.damageHigh
+            ? `${Math.round(s.damageLow ?? 0)}–${Math.round(s.damageHigh)}`
+            : undefined,
+        ],
+        ["Speed", s.speed?.toFixed(2)],
+        ["Attack power", s.attackPower],
+        ["Crit", pct(s.crit)],
+        ["Hit", s.hit ? pct(s.hit) : undefined],
+      ],
+    ],
+    [
+      "Ranged",
+      [
+        ["Attack power", s.rangedAttackPower],
+        ["Crit", s.rangedAttackPower ? pct(s.rangedCrit) : undefined],
+      ],
+    ],
+    [
+      "Spell",
+      [
+        ["Spell power", s.spellPower || undefined],
+        ["Healing", s.healing || undefined],
+        ["Crit", pct(s.spellCrit)],
+        ["Hit", s.spellHit ? pct(s.spellHit) : undefined],
+      ],
+    ],
+    [
+      "Defense",
+      [
+        ["Armor", s.armor],
+        ["Dodge", pct(s.dodge)],
+        ["Parry", s.parry ? pct(s.parry) : undefined],
+        ["Block", s.block ? pct(s.block) : undefined],
+      ],
+    ],
+    [
+      "Resistances",
+      [
+        ["Fire", s.fire || undefined],
+        ["Nature", s.nature || undefined],
+        ["Frost", s.frost || undefined],
+        ["Shadow", s.shadow || undefined],
+        ["Arcane", s.arcane || undefined],
+      ],
+    ],
+  ];
+  return (
+    <div className="sheet">
+      {groups.map(([name, rows]) => {
+        const shown = rows.filter(([, v]) => v !== undefined && v !== null);
+        if (!shown.length) return null;
+        return (
+          <div key={name}>
+            <small>{name}</small>
+            <dl>
+              {shown.map(([label, v]) => (
+                <div key={label} className="contents">
+                  <dt>{label}</dt>
+                  <dd>{typeof v === "number" ? v.toLocaleString() : v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+/** The Skills window: groups in the game's order, with a bar per skill. */
+function SkillList({ skills }: { skills: NonNullable<Alt["skills"]> }) {
+  const groups = new Map<string, NonNullable<Alt["skills"]>[string][]>();
+  for (const [, k] of Object.entries(skills).sort(
+    ([a], [b]) => Number(a) - Number(b),
+  )) {
+    const g = k.group ?? "Other";
+    groups.set(g, [...(groups.get(g) ?? []), k]);
+  }
+  return (
+    <div className="skills">
+      {[...groups].map(([group, list]) => (
+        <div key={group}>
+          <small>{group}</small>
+          {list.map((k) => (
+            <div key={k.name} className="skill">
+              <span>{k.name}</span>
+              <span className="text-zinc-400">
+                {k.max && k.max > 1 ? `${k.level}/${k.max}` : ""}
+              </span>
+              {k.max && k.max > 1 ? (
+                <div className="bar">
+                  <span
+                    style={{
+                      width:
+                        Math.min(100, ((k.level ?? 0) / k.max) * 100) + "%",
+                    }}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 /** One kind of item: name, quality, icon file ID and how many. */
 type Item = { n?: string; q?: number; i?: number; c?: number };
 const PLACES = [
@@ -202,12 +374,14 @@ const sorts: [string, string, (a: Alt, b: Alt) => number][] = [
   ["name", "Name", (a, b) => (a.name ?? a.key).localeCompare(b.name ?? b.key)],
 ];
 
+type Tab = "items" | "stats" | "skills";
+
 export function Characters({ enabled }: { enabled: boolean }) {
   const [alts, setAlts] = useState<Alt[]>(),
     [error, setError] = useState(""),
     [sort, setSort] = useState(localStorage.getItem("altsort") ?? "recent"),
     [query, setQuery] = useState(""),
-    [open, setOpen] = useState<string>(),
+    [open, setOpen] = useState<{ key: string; tab: Tab }>(),
     [icons, setIcons] = useState<Record<string, string>>({}),
     [about, setAbout] = useState<Record<string, Described>>({}),
     [tip, setTip] = useState<Tip>();
@@ -470,15 +644,41 @@ export function Characters({ enabled }: { enabled: boolean }) {
                     : "—"}
                 </dd>
               </dl>
-              {a.bags && (
-                <button
-                  className="self-start mt-2"
-                  onClick={() => setOpen(open === a.key ? undefined : a.key)}
-                >
-                  {open === a.key ? "Hide items" : "Show items"}
-                </button>
+              <div className="flex gap-2 mt-2">
+                {(
+                  [
+                    ["items", "Items", !!a.bags],
+                    ["stats", "Stats", !!a.stats],
+                    ["skills", "Skills", !!a.skills],
+                  ] as const
+                )
+                  .filter(([, , has]) => has)
+                  .map(([tab, label]) => (
+                    <button
+                      key={tab}
+                      className={
+                        open?.key === a.key && open.tab === tab ? "primary" : ""
+                      }
+                      onClick={() =>
+                        setOpen(
+                          open?.key === a.key && open.tab === tab
+                            ? undefined
+                            : { key: a.key, tab },
+                        )
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+              </div>
+              {open?.key === a.key && open.tab === "stats" && a.stats && (
+                <StatSheet s={a.stats} />
               )}
-              {open === a.key &&
+              {open?.key === a.key && open.tab === "skills" && a.skills && (
+                <SkillList skills={a.skills} />
+              )}
+              {open?.key === a.key &&
+                open.tab === "items" &&
                 PLACES.map(([place, , heading]) => {
                   const items = Object.entries(a[place] ?? {}).sort(
                     ([, x], [, y]) =>
