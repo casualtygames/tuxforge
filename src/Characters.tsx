@@ -636,11 +636,11 @@ export function Characters({ enabled }: { enabled: boolean }) {
                 <dt>Professions</dt>
                 <dd>
                   {professions.length
-                    ? professions
-                        .map(
-                          (p) => `${p.name} ${p.level ?? "?"}/${p.max ?? "?"}`,
-                        )
-                        .join(" · ")
+                    ? professions.map((p, i) => (
+                        <div key={i}>
+                          {p.name} {p.level ?? "?"}/{p.max ?? "?"}
+                        </div>
+                      ))
                     : "—"}
                 </dd>
               </dl>
