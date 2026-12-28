@@ -1,7 +1,7 @@
 {
   "productName": "ForeverForge",
   "identifier": "io.foreverforge.desktop",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "build": {
     "frontendDist": "../dist",
     "beforeBuildCommand": "bun run build",
