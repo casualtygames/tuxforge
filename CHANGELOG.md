@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.4.1
+
 - Fixed: characters' bags and gear showed as empty after logging out or closing the game. The addon now saves what they held just before you left.
 
 ## 1.4.0
