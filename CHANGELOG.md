@@ -7,6 +7,7 @@ developers.
 ## Unreleased
 
 - In game, a scrolling list beside the talent window shows every talent left in your build, with the level each is due. Hover a talent for its tooltip. /ff list hides or shows it.
+- Fixed: a character's gold showed as 0c after logging out or closing the game. The addon now keeps the gold it last saw while you played.
 
 ## 1.5.0
 

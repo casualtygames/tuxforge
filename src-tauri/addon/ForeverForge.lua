@@ -494,6 +494,14 @@ local function quietPlayed(on)
   end
 end
 
+-- Gold, read while playing. At logout the game reports 0, so that save
+-- keeps the last reading.
+local moneyNow
+local function scanMoney()
+  local m = try(GetMoney)
+  if type(m) == "number" then moneyNow = m end
+end
+
 local function saveCharacter(leaving)
   if not (C_Traits and C_ClassTalents) then return end
   local key = characterKey()
@@ -515,6 +523,7 @@ local function saveCharacter(leaving)
     pcall(scanBags)
     pcall(scanGear)
     pcall(scanStats, old)
+    pcall(scanMoney)
   end
   local _, ilvl = try(GetAverageItemLevel)
   ForeverForgeDB.characters[key] = {
@@ -527,7 +536,7 @@ local function saveCharacter(leaving)
     level = UnitLevel("player"),
     spec = activeSpec(),
     specs = specs,
-    money = (try(GetMoney)),
+    money = moneyNow or old.money,
     xp = (try(UnitXP, "player")),
     xpMax = (try(UnitXPMax, "player")),
     rested = (try(GetXPExhaustion)),
@@ -836,7 +845,7 @@ end
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGOUT")
 pcall(frame.RegisterEvent, frame, "TIME_PLAYED_MSG")
-for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED" }) do
+for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_MONEY" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
 local askedPlayed
@@ -846,6 +855,10 @@ frame:SetScript("OnEvent", function(_, event, name, extra)
     if event == "BANKFRAME_OPENED" then bankOpen = true end
     pcall(scanBank)
     if event == "BANKFRAME_CLOSED" then bankOpen = false end
+    return
+  end
+  if event == "PLAYER_MONEY" then
+    pcall(scanMoney)
     return
   end
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "BAG_UPDATE_DELAYED" then
