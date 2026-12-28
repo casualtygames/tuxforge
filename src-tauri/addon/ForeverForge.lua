@@ -704,7 +704,6 @@ local LIST_WIDTH = 300
 local list = CreateFrame("Frame", "ForeverForgeList", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 list:Hide()
 list:SetWidth(LIST_WIDTH)
-list:SetClampedToScreen(true)
 list:EnableMouse(true)
 if list.SetBackdrop then
   list:SetBackdrop({
@@ -738,6 +737,38 @@ content:SetSize(LIST_WIDTH - 36, 1)
 scroll:SetScrollChild(content)
 local listRows = {}
 
+-- Beside the window, on the right while there's room for the list there,
+-- else on the left; if neither side has room, the roomier one. Checked
+-- while the list is shown, so it follows the window when it's dragged.
+local function dock()
+  local spells = _G.PlayerSpellsFrame
+  if not spells then return end
+  local scale = spells:GetEffectiveScale() or 1
+  local left = (spells:GetLeft() or 0) * scale
+  local right = (spells:GetRight() or 0) * scale
+  local screen = (UIParent:GetRight() or 0) * (UIParent:GetEffectiveScale() or 1)
+  local need = LIST_WIDTH * scale
+  local roomRight, roomLeft = screen - right, left
+  local side = (roomRight >= need or roomRight >= roomLeft) and "right" or "left"
+  if side == list.side then return end
+  list.side = side
+  list:ClearAllPoints()
+  if side == "right" then
+    list:SetPoint("TOPLEFT", spells, "TOPRIGHT", 2, 0)
+    list:SetPoint("BOTTOMLEFT", spells, "BOTTOMRIGHT", 2, 0)
+  else
+    list:SetPoint("TOPRIGHT", spells, "TOPLEFT", -2, 0)
+    list:SetPoint("BOTTOMRIGHT", spells, "BOTTOMLEFT", -2, 0)
+  end
+end
+local sinceDock = 0
+list:SetScript("OnUpdate", function(_, elapsed)
+  sinceDock = sinceDock + elapsed
+  if sinceDock < 0.1 then return end
+  sinceDock = 0
+  dock()
+end)
+
 function placeList()
   local talents = talentsFrame()
   local spells = _G.PlayerSpellsFrame
@@ -745,19 +776,10 @@ function placeList()
     list:Hide()
     return
   end
-  -- Beside the window, on whichever side has room.
-  list:ClearAllPoints()
   list:SetFrameStrata(spells:GetFrameStrata() or "HIGH")
   list:SetScale(spells:GetEffectiveScale() / UIParent:GetEffectiveScale())
-  local right = (spells:GetRight() or 0) * spells:GetEffectiveScale()
-  local screen = (UIParent:GetRight() or 0) * UIParent:GetEffectiveScale()
-  if right + LIST_WIDTH * spells:GetEffectiveScale() <= screen then
-    list:SetPoint("TOPLEFT", spells, "TOPRIGHT", 2, 0)
-    list:SetPoint("BOTTOMLEFT", spells, "BOTTOMRIGHT", 2, 0)
-  else
-    list:SetPoint("TOPRIGHT", spells, "TOPLEFT", -2, 0)
-    list:SetPoint("BOTTOMRIGHT", spells, "BOTTOMLEFT", -2, 0)
-  end
+  list.side = nil
+  dock()
   listTitle:SetText("Next talents")
   listPlan:SetText("|cffa0a0a0" .. plan.name .. "|r")
   if #remaining == 0 then
