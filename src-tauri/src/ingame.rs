@@ -209,6 +209,52 @@ pub fn characters(base: &Path) -> Result<Value> {
     Ok(json!(found))
 }
 
+/// Play sessions from every account, newest first: the finished ones the
+/// addon keeps, and each character's latest, which it finishes at the next
+/// login.
+pub fn sessions(base: &Path) -> Result<Value> {
+    Ok(json!(collect_sessions(saved(base)?)))
+}
+
+fn collect_sessions(dbs: Vec<Value>) -> Vec<Value> {
+    fn entries(v: &Value) -> Vec<Value> {
+        match v {
+            Value::Object(m) => m.values().cloned().collect(),
+            Value::Array(a) => a.clone(),
+            _ => vec![],
+        }
+    }
+    let mut found = vec![];
+    for db in dbs {
+        found.extend(entries(&db["sessions"]));
+        for mut s in entries(&db["sessionNow"]) {
+            s["latest"] = json!(true);
+            found.push(s);
+        }
+    }
+    found.retain(|s| s["start"].is_number());
+    found.sort_by(|a, b| b["start"].as_f64().unwrap_or(0.0).total_cmp(&a["start"].as_f64().unwrap_or(0.0)));
+    found
+}
+
+#[test]
+fn reads_sessions_newest_first() -> Result<()> {
+    let text = r#"ForeverForgeDB = {
+  ["sessions"] = {
+    { ["start"] = 100, ["xp"] = 5, ["key"] = "A-R" },
+    { ["start"] = 300, ["xp"] = 7, ["key"] = "B-R" },
+  },
+  ["sessionNow"] = { ["A-R"] = { ["start"] = 500, ["xp"] = 1, ["key"] = "A-R" } },
+}"#;
+    let mut vars = crate::savedvars::parse(text)?;
+    let list = collect_sessions(vec![vars["ForeverForgeDB"].take()]);
+    let starts: Vec<_> = list.iter().map(|s| s["start"].as_i64().unwrap()).collect();
+    assert_eq!(starts, [500, 300, 100]);
+    assert_eq!(list[0]["latest"], json!(true));
+    assert!(list[1]["latest"].is_null());
+    Ok(())
+}
+
 /// The tooltips the addon read for the items characters carry, by item ID,
 /// from every account.
 pub fn items(base: &Path) -> Result<Value> {

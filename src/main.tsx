@@ -3,6 +3,7 @@ import { LinkPanel } from "./Link";
 import { AddonListTools, type Missing } from "./AddonList";
 import { Talents } from "./Talents";
 import { Characters } from "./Characters";
+import { Sessions } from "./Sessions";
 import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,6 +30,7 @@ import {
   PinOff,
   SkipForward,
   Sparkles,
+  CalendarClock,
   Users,
   Play,
   Stethoscope,
@@ -278,10 +280,19 @@ const pages = [
   "Settings",
   "Talents",
   "Characters",
+  "Sessions",
 ];
-const icons = [Boxes, Search, History, Settings, Sparkles, Users];
+const icons = [
+  Boxes,
+  Search,
+  History,
+  Settings,
+  Sparkles,
+  Users,
+  CalendarClock,
+];
 // Sidebar order; page numbers stay stable.
-const sidebar = [0, 1, 4, 5, 2, 3];
+const sidebar = [0, 1, 4, 5, 6, 2, 3];
 function App() {
   const [projects, list] = useState<Project[]>([]),
     [plan, review] = useState<Plan>();
@@ -1189,6 +1200,7 @@ function App() {
         )}
         {page === 4 && <Talents enabled={!!library.path} />}
         {page === 5 && <Characters enabled={!!library.path} />}
+        {page === 6 && <Sessions enabled={!!library.path} />}
         {page === 1 && (
           <Discover
             projects={projects}

@@ -541,3 +541,25 @@ aside button.play:hover:not(:disabled) {
 .alt .sheet dl {
   margin-top: 2px;
 }
+.recap .facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.recap .facts > div {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.04);
+}
+.quests {
+  margin-top: 6px;
+  font-size: 0.875rem;
+}
+.quests li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05);
+}

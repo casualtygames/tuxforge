@@ -449,6 +449,7 @@ local function scanStats(old)
   local p = try(professions)
   -- None at all while the skill list can't be read: keep the last.
   if p and (p[1] or (GetNumSkillLines and (try(GetNumSkillLines) or 0) > 0)) then professionsNow = p end
+  pcall(trackProfessions, professionsNow)
 end
 
 -- Time played, asked for once a session without the chat lines /played
@@ -472,12 +473,202 @@ local function quietPlayed(on)
   end
 end
 
+-- Play sessions, for the app's recaps: what happened between logging in
+-- and logging out. The current one lives in ForeverForgeDB.sessionNow[key]
+-- and is updated as things happen, so a /reload carries on with it. The
+-- next login moves it to ForeverForgeDB.sessions, which keeps the latest
+-- MAX_SESSIONS of all characters.
+local MAX_SESSIONS = 200
+local session
+local xpSeen, maxSeen
+
+local function finishSession(old)
+  if type(old) ~= "table" or not old.start then return end
+  -- Skip logins where nothing happened.
+  local long = (old.last or old.start) - old.start >= 60
+  if not (long or (old.xp or 0) > 0 or next(old.quests or {})) then return end
+  ForeverForgeDB.sessions = ForeverForgeDB.sessions or {}
+  local list = ForeverForgeDB.sessions
+  list[#list + 1] = old
+  while #list > MAX_SESSIONS do table.remove(list, 1) end
+end
+
+local function newSession(key)
+  local className, _, classID = UnitClass("player")
+  local level = UnitLevel("player")
+  return {
+    key = key, name = UnitName("player"), realm = GetRealmName and GetRealmName() or "",
+    classID = classID, className = className,
+    start = time(), last = time(), startLevel = level, level = level,
+    xp = 0, gained = 0, spent = 0, kills = 0, deaths = 0,
+    quests = {}, loot = {}, zones = {}, profStart = {}, prof = {},
+  }
+end
+
+local function addZone()
+  if not session then return end
+  local zone = try(GetRealZoneText)
+  if type(zone) ~= "string" or zone == "" then return end
+  for _, z in ipairs(session.zones) do if z == zone then return end end
+  if #session.zones < 40 then session.zones[#session.zones + 1] = zone end
+end
+
 -- Gold, read while playing. At logout the game reports 0, so that save
--- keeps the last reading.
+-- keeps the last reading. Changes count towards the session.
 local moneyNow
 local function scanMoney()
   local m = try(GetMoney)
-  if type(m) == "number" then moneyNow = m end
+  if type(m) ~= "number" then return end
+  -- Right after login gold can read 0 before it arrives; that's no income.
+  local settling = moneyNow == 0 and session and time() - session.start < 15
+  if session and moneyNow and m ~= moneyNow and not settling then
+    if m > moneyNow then
+      session.gained = session.gained + (m - moneyNow)
+    else
+      session.spent = session.spent + (moneyNow - m)
+    end
+    session.last = time()
+  end
+  moneyNow = m
+end
+
+-- XP gained, from one reading to the next. A reading lower than the last
+-- means a level went by: the rest of that level counts too.
+local function trackXP()
+  if not session then return end
+  local xp, max = try(UnitXP, "player"), try(UnitXPMax, "player")
+  if type(xp) ~= "number" then return end
+  if xpSeen then
+    if xp >= xpSeen then
+      session.xp = session.xp + (xp - xpSeen)
+    elseif maxSeen then
+      session.xp = session.xp + (maxSeen - xpSeen) + xp
+    end
+  end
+  xpSeen, maxSeen = xp, max
+  session.level = math.max(session.level or 0, UnitLevel("player") or 0)
+  session.last = time()
+end
+
+-- Starts this character's session at login, or carries on with it after a
+-- /reload or a loading screen.
+local function startSession(isLogin)
+  local key = characterKey()
+  if not key then return end
+  ForeverForgeDB.sessionNow = ForeverForgeDB.sessionNow or {}
+  local current = ForeverForgeDB.sessionNow[key]
+  if session and not isLogin then return end
+  if isLogin or type(current) ~= "table" then
+    finishSession(current)
+    current = newSession(key)
+    ForeverForgeDB.sessionNow[key] = current
+  end
+  session = current
+  xpSeen, maxSeen = try(UnitXP, "player"), try(UnitXPMax, "player")
+  pcall(scanMoney)
+  addZone()
+end
+
+-- Profession levels as they were at the start and are now.
+local function trackProfessions(list)
+  if not session or type(list) ~= "table" then return end
+  for _, p in ipairs(list) do
+    if p.name and type(p.level) == "number" then
+      if not session.profStart[p.name] then session.profStart[p.name] = p.level end
+      session.prof[p.name] = p.level
+    end
+  end
+end
+
+-- "You receive loot: [Linen Cloth]x2." in the game's own words, as patterns.
+local function lootPattern(format)
+  if type(format) ~= "string" then return end
+  local p = format:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+  p = p:gsub("%%%%s", "(.+)"):gsub("%%%%d", "(%%d+)")
+  return "^" .. p .. "$"
+end
+local LOOT = {}
+for _, f in ipairs({ LOOT_ITEM_SELF_MULTIPLE or "You receive loot: %sx%d.",
+    LOOT_ITEM_PUSHED_SELF_MULTIPLE or "You receive item: %sx%d.",
+    LOOT_ITEM_SELF or "You receive loot: %s.",
+    LOOT_ITEM_PUSHED_SELF or "You receive item: %s." }) do
+  LOOT[#LOOT + 1] = lootPattern(f)
+end
+
+local function trackLoot(text)
+  if not session or type(text) ~= "string" then return end
+  for _, pattern in ipairs(LOOT) do
+    local link, count = text:match(pattern)
+    if link then
+      local id = tonumber(link:match("item:(%d+)"))
+      if not id then return end
+      local entry = session.loot[id]
+      if not entry then
+        if #(session.lootOrder or {}) >= 200 then return end
+        local name, _, quality, _, _, _, _, _, _, icon = try(GetItemInfo, link)
+        if not icon and GetItemInfoInstant then icon = select(5, try(GetItemInfoInstant, link)) end
+        entry = { n = name or link:match("%[(.-)%]"), q = quality, i = icon, c = 0 }
+        session.loot[id] = entry
+        session.lootOrder = session.lootOrder or {}
+        session.lootOrder[#session.lootOrder + 1] = id
+      end
+      entry.c = entry.c + (tonumber(count) or 1)
+      session.last = time()
+      return
+    end
+  end
+end
+
+local questTitle
+local function trackQuest(id, xp, money)
+  if not session then return end
+  local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and try(C_QuestLog.GetTitleForQuestID, id)
+  title = title or questTitle or ("Quest " .. tostring(id))
+  questTitle = nil
+  if #session.quests < 100 then
+    session.quests[#session.quests + 1] = { id = id, name = title, xp = tonumber(xp), money = tonumber(money) }
+  end
+  session.last = time()
+end
+
+local playerGUID
+local function trackCombat()
+  if not session or not CombatLogGetCurrentEventInfo then return end
+  local _, sub, _, source = CombatLogGetCurrentEventInfo()
+  if sub == "PARTY_KILL" then
+    playerGUID = playerGUID or UnitGUID("player")
+    if source == playerGUID then
+      session.kills = session.kills + 1
+      session.last = time()
+    end
+  end
+end
+
+-- The session so far, for /ff recap.
+local function recap()
+  if not session then return "No session yet." end
+  local minutes = math.floor((time() - session.start) / 60)
+  local quests, items = #session.quests, 0
+  for _, e in pairs(session.loot) do items = items + (e.c or 0) end
+  local net = session.gained - session.spent
+  local lines = {
+    ("This session: %dh %02dm"):format(math.floor(minutes / 60), minutes % 60),
+    ("Level %d%s · %s XP"):format(session.level,
+      session.level > session.startLevel and (" (+%d)"):format(session.level - session.startLevel) or "",
+      tostring(session.xp)),
+    ("Gold %s%s · earned %s, spent %s"):format(net < 0 and "-" or "+",
+      GetCoinTextureString and GetCoinTextureString(math.abs(net)) or tostring(math.abs(net)),
+      GetCoinTextureString and GetCoinTextureString(session.gained) or tostring(session.gained),
+      GetCoinTextureString and GetCoinTextureString(session.spent) or tostring(session.spent)),
+    ("%d quest%s · %d item%s looted · %d killing blow%s · %d death%s"):format(
+      quests, quests == 1 and "" or "s", items, items == 1 and "" or "s",
+      session.kills, session.kills == 1 and "" or "s", session.deaths, session.deaths == 1 and "" or "s"),
+  }
+  for name, now in pairs(session.prof) do
+    local was = session.profStart[name]
+    if was and now > was then lines[#lines + 1] = ("%s %d → %d"):format(name, was, now) end
+  end
+  return table.concat(lines, "\n")
 end
 
 local function saveCharacter(leaving)
@@ -825,8 +1016,28 @@ pcall(frame.RegisterEvent, frame, "TIME_PLAYED_MSG")
 for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "SKILL_LINES_CHANGED", "PLAYER_MONEY" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
+-- Session recaps.
+for _, event in ipairs({ "PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "QUEST_COMPLETE", "CHAT_MSG_LOOT", "COMBAT_LOG_EVENT_UNFILTERED", "PLAYER_DEAD", "ZONE_CHANGED_NEW_AREA" }) do
+  pcall(frame.RegisterEvent, frame, event)
+end
+local SESSION_EVENTS = {
+  COMBAT_LOG_EVENT_UNFILTERED = function() trackCombat() end,
+  CHAT_MSG_LOOT = function(text) trackLoot(text) end,
+  PLAYER_XP_UPDATE = function() trackXP() end,
+  QUEST_COMPLETE = function() questTitle = GetTitleText and try(GetTitleText) or nil end,
+  QUEST_TURNED_IN = function(id, xp, money) trackQuest(id, xp, money) end,
+  PLAYER_DEAD = function()
+    if session then session.deaths = session.deaths + 1; session.last = time() end
+  end,
+  ZONE_CHANGED_NEW_AREA = function() addZone() end,
+}
 local askedPlayed
-frame:SetScript("OnEvent", function(_, event, name, extra)
+frame:SetScript("OnEvent", function(_, event, name, extra, third)
+  local track = SESSION_EVENTS[event]
+  if track then
+    pcall(track, name, extra, third)
+    return
+  end
   if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then
     -- Read once more on close, while the contents are still there.
     if event == "BANKFRAME_OPENED" then bankOpen = true end
@@ -860,14 +1071,22 @@ frame:SetScript("OnEvent", function(_, event, name, extra)
     return
   end
   if event == "PLAYER_LOGOUT" then
+    if session then session.last = time() end
     pcall(saveCharacter, true)
     return
+  end
+  if event == "PLAYER_LEVEL_UP" and session and type(name) == "number" then
+    session.level = math.max(session.level or 0, name)
   end
   if event == "PLAYER_LEVEL_UP" and C_Timer then
     -- The new level's stats arrive a moment later.
     C_Timer.After(2, function() pcall(scanStats) end)
   end
   if event == "PLAYER_ENTERING_WORLD" then
+    -- name, extra: isInitialLogin, isReloadingUi. Without them (older
+    -- clients) the first one after the addon loads counts as a login.
+    local isLogin = name == true or (name == nil and extra == nil and not session)
+    pcall(startSession, isLogin)
     hookTalents()
     place()
     C_Timer.After(3, function()
@@ -979,6 +1198,7 @@ local HELP = {
   "/ff reset — move the panel back to its starting place",
   "/ff minimap — show or hide the minimap button",
   "/ff list — show or hide the list of next talents beside the talent window",
+  "/ff recap — what you've done this session so far",
 }
 
 SLASH_FOREVERFORGE1 = "/foreverforge"
@@ -994,6 +1214,8 @@ SlashCmdList.FOREVERFORGE = function(msg)
     ForeverForgeDB.minimapHidden = not ForeverForgeDB.minimapHidden
     button:SetShown(not ForeverForgeDB.minimapHidden)
     print("ForeverForge: minimap button " .. (ForeverForgeDB.minimapHidden and "hidden. /ff minimap brings it back." or "shown."))
+  elseif msg == "recap" then
+    for line in recap():gmatch("[^\n]+") do print("|cffffd100ForeverForge|r " .. line) end
   elseif msg == "list" then
     ForeverForgeDB.noList = not ForeverForgeDB.noList
     placeList()

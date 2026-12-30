@@ -6,6 +6,7 @@ developers.
 
 ## Unreleased
 
+- Session recaps: a new Sessions page shows what each play session brought, for every character: time played, levels and XP gained, gold earned and spent, quests turned in, loot, killing blows, deaths, zones visited and profession skill-ups, plus totals for the week. In game, /ff recap shows the session so far. Recaps appear after you log out or /reload.
 ## 1.6.0
 
 - In game, a scrolling list beside the talent window shows every talent left in your build, with the level each is due. Hover a talent for its tooltip. /ff list hides or shows it.

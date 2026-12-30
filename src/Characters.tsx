@@ -162,7 +162,7 @@ function StatSheet({ s }: { s: Stats }) {
   );
 }
 /** One kind of item: name, quality, icon file ID and how many. */
-type Item = { n?: string; q?: number; i?: number; c?: number };
+export type Item = { n?: string; q?: number; i?: number; c?: number };
 const PLACES = [
   ["bags", "in bags", "Bags"],
   ["bank", "in the bank", "Bank"],
@@ -179,14 +179,14 @@ const QUALITY = [
   "#e6cc80",
   "#00ccff",
 ];
-const quality = (q?: number) => QUALITY[q ?? 1] ?? QUALITY[1];
+export const quality = (q?: number) => QUALITY[q ?? 1] ?? QUALITY[1];
 
 /** An item's tooltip as the game shows it, read by the in-game addon. */
-type Described = {
+export type Described = {
   v?: number;
   lines?: Record<string, { t?: string; c?: string; rt?: string; rc?: string }>;
 };
-type Tip = { id: string; item: Item; x: number; y: number };
+export type Tip = { id: string; item: Item; x: number; y: number };
 /** Game text without its colour codes and inline textures. */
 function plain(s = "") {
   return s
@@ -197,7 +197,7 @@ function plain(s = "") {
 }
 
 /** An item icon, read from the game's files, with its count over it. */
-function Icon({
+export function Icon({
   id,
   item,
   icons,
@@ -223,7 +223,16 @@ function Icon({
 }
 
 /** The tooltip that follows the cursor over an item. */
-function Tooltip({ tip, about }: { tip: Tip; about?: Described }) {
+export function Tooltip({
+  tip,
+  about,
+  missing = "The rest of this tooltip is recorded the next time this character logs out or types /reload.",
+}: {
+  tip: Tip;
+  about?: Described;
+  /** Shown under the name when the addon hasn't read the tooltip. */
+  missing?: string;
+}) {
   const lines = Object.entries(about?.lines ?? {})
     .sort(([a], [b]) => Number(a) - Number(b))
     .map(([, l]) => l)
@@ -257,10 +266,7 @@ function Tooltip({ tip, about }: { tip: Tip; about?: Described }) {
           <div className="tipname" style={{ color: quality(tip.item.q) }}>
             {tip.item.n}
           </div>
-          <div className="text-zinc-400">
-            The rest of this tooltip is recorded the next time this character
-            logs out or types /reload.
-          </div>
+          {missing && <div className="text-zinc-400">{missing}</div>}
         </>
       )}
       {!!about?.v && (
@@ -272,7 +278,7 @@ function Tooltip({ tip, about }: { tip: Tip; about?: Described }) {
   );
 }
 
-const CLASS_COLORS: Record<number, string> = {
+export const CLASS_COLORS: Record<number, string> = {
   1: "#C69B6D",
   2: "#F48CBA",
   3: "#AAD372",
@@ -308,7 +314,7 @@ export function gold(copper = 0) {
     </span>
   );
 }
-function duration(seconds = 0) {
+export function duration(seconds = 0) {
   const d = Math.floor(seconds / 86400),
     h = Math.floor(seconds / 3600) % 24,
     m = Math.floor(seconds / 60) % 60;

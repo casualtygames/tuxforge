@@ -107,3 +107,9 @@ Write player-facing notes under `## Unreleased` in `CHANGELOG.md` as you go. To 
 
 - The signing key at `~/.config/foreverforge-release/signing.pem`. Keep a backup somewhere safe. Without it, installed copies will refuse every future release until the public key in the app is changed and installed by hand.
 - A Codeberg access token with `write:repository`, either in `CODEBERG_TOKEN` or stored with `secret-tool store --label="ForeverForge releases" service codeberg.org purpose foreverforge-release`.
+
+### Session recaps
+
+The addon records each play session for the **Sessions** page. A session starts at login (`PLAYER_ENTERING_WORLD` with `isInitialLogin`); a /reload or a loading screen carries on with the same one. The current session is kept in `ForeverForgeDB.sessionNow[Name-Realm]` and updated as things happen. The next login moves it to `ForeverForgeDB.sessions`, which keeps the latest 200 of all characters and skips logins shorter than a minute where nothing happened. A session holds its start and last-activity times, the level at the start and now, XP gained (`PLAYER_XP_UPDATE`; a reading lower than the last means a level went by), gold earned and spent (`PLAYER_MONEY`), quests turned in (`QUEST_TURNED_IN`, with the title from `C_QuestLog.GetTitleForQuestID` or the quest window), items you looted or received (`CHAT_MSG_LOOT`, matched against the game's own `LOOT_ITEM_SELF` strings, so other players' loot isn't counted), killing blows (the combat log's `PARTY_KILL` by you), deaths (`PLAYER_DEAD`), zones (`ZONE_CHANGED_NEW_AREA`) and profession levels at the start and now. `/ff recap` prints the session so far. The app reads the sessions from the SavedVariables read-only, like characters.
+
+The addon's logic has tests that run with plain Lua 5.1 and stand-ins for the game's API: `bash src-tauri/addon/tests/run.sh`.
