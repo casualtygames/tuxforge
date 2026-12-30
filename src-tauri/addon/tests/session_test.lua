@@ -17,11 +17,16 @@ function GetItemInfo(link)
   if id == 2589 then return "Linen Cloth", nil, 1, nil, nil, nil, nil, nil, nil, 132889 end
   if id == 15005 then return "Primal Batskin Gloves", nil, 2, nil, nil, nil, nil, nil, nil, 132952 end
 end
-local CLEU
-function CombatLogGetCurrentEventInfo() return unpack(CLEU) end
+-- The addon must not touch the combat log: this client blocks it.
+function CombatLogGetCurrentEventInfo() error("combat log used") end
 dofile("ForeverForge.lua")
 local function cur() return ForeverForgeDB.sessionNow["Thrall-Forever"] end
 
+-- Events this client reserves for the Blizzard UI: registering one gets
+-- the addon blocked.
+for _, ev in ipairs({ "COMBAT_LOG_EVENT_UNFILTERED", "COMBAT_LOG_EVENT" }) do
+  assert(not REGISTERED[ev], ev .. " registered")
+end
 fire("PLAYER_ENTERING_WORLD", true, false)
 assert(cur(), "no session started")
 -- Play: XP, a level-up (XP wraps), gold in and out, a quest, loot, kills, a death, a new zone.
@@ -34,9 +39,9 @@ fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::::::|h[Linen C
 fire("CHAT_MSG_LOOT", "You receive loot: |cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r.")
 fire("CHAT_MSG_LOOT", "You receive item: |cff1eff00|Hitem:15005::::::::|h[Primal Batskin Gloves]|h|r.")
 fire("CHAT_MSG_LOOT", "Jaina receives loot: |cffffffff|Hitem:2589::::::::|h[Linen Cloth]|h|r.")
-CLEU = { 0, "PARTY_KILL", false, "Player-1" }; fire("COMBAT_LOG_EVENT_UNFILTERED"); fire("COMBAT_LOG_EVENT_UNFILTERED")
-CLEU = { 0, "PARTY_KILL", false, "Player-2" }; fire("COMBAT_LOG_EVENT_UNFILTERED")
-CLEU = { 0, "SWING_DAMAGE", false, "Player-1" }; fire("COMBAT_LOG_EVENT_UNFILTERED")
+fire("CHAT_MSG_COMBAT_XP_GAIN", "Kobold Miner dies, you gain 85 experience.")
+fire("CHAT_MSG_COMBAT_XP_GAIN", "Kobold Tunneler dies, you gain 90 experience. (+45 exp Rested bonus)")
+fire("CHAT_MSG_COMBAT_XP_GAIN", "You gain 300 experience.")
 fire("PLAYER_DEAD")
 ZONE = "Westfall"; fire("ZONE_CHANGED_NEW_AREA"); fire("ZONE_CHANGED_NEW_AREA")
 NOW = NOW + 5400

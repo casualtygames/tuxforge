@@ -111,7 +111,7 @@ function Recap({
   if (s.xp) facts.push(["Experience", `+${s.xp.toLocaleString()} XP`]);
   if (s.gained || s.spent) facts.push(["Gold", <Signed copper={net} />]);
   if (quests.length) facts.push(["Quests", quests.length]);
-  if (s.kills) facts.push(["Killing blows", s.kills]);
+  if (s.kills) facts.push(["Kills", s.kills]);
   if (s.deaths) facts.push(["Deaths", s.deaths]);
   return (
     <div className="panel p-5 recap">

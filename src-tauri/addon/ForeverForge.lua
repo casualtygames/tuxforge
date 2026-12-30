@@ -631,16 +631,23 @@ local function trackQuest(id, xp, money)
   session.last = time()
 end
 
-local playerGUID
-local function trackCombat()
-  if not session or not CombatLogGetCurrentEventInfo then return end
-  local _, sub, _, source = CombatLogGetCurrentEventInfo()
-  if sub == "PARTY_KILL" then
-    playerGUID = playerGUID or UnitGUID("player")
-    if source == playerGUID then
-      session.kills = session.kills + 1
-      session.last = time()
-    end
+-- Kills that gave XP, from "Kobold Miner dies, you gain 85 experience."
+-- (the start of the game's COMBATLOG_XPGAIN_FIRSTPERSON string). The
+-- combat log itself is reserved for the Blizzard UI on this client:
+-- registering for it gets the addon blocked.
+local KILL
+do
+  local format = COMBATLOG_XPGAIN_FIRSTPERSON or "%s dies, you gain %d experience."
+  local head = type(format) == "string" and format:match("^(.-)%%d")
+  if head and head:find("%%s") then
+    KILL = "^" .. head:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", ".+")
+  end
+end
+local function trackKill(text)
+  if not session or not KILL or type(text) ~= "string" then return end
+  if text:find(KILL) then
+    session.kills = session.kills + 1
+    session.last = time()
   end
 end
 
@@ -660,7 +667,7 @@ local function recap()
       GetCoinTextureString and GetCoinTextureString(math.abs(net)) or tostring(math.abs(net)),
       GetCoinTextureString and GetCoinTextureString(session.gained) or tostring(session.gained),
       GetCoinTextureString and GetCoinTextureString(session.spent) or tostring(session.spent)),
-    ("%d quest%s · %d item%s looted · %d killing blow%s · %d death%s"):format(
+    ("%d quest%s · %d item%s looted · %d kill%s · %d death%s"):format(
       quests, quests == 1 and "" or "s", items, items == 1 and "" or "s",
       session.kills, session.kills == 1 and "" or "s", session.deaths, session.deaths == 1 and "" or "s"),
   }
@@ -1017,11 +1024,11 @@ for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOT
   pcall(frame.RegisterEvent, frame, event)
 end
 -- Session recaps.
-for _, event in ipairs({ "PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "QUEST_COMPLETE", "CHAT_MSG_LOOT", "COMBAT_LOG_EVENT_UNFILTERED", "PLAYER_DEAD", "ZONE_CHANGED_NEW_AREA" }) do
+for _, event in ipairs({ "PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "QUEST_COMPLETE", "CHAT_MSG_LOOT", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_DEAD", "ZONE_CHANGED_NEW_AREA" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
 local SESSION_EVENTS = {
-  COMBAT_LOG_EVENT_UNFILTERED = function() trackCombat() end,
+  CHAT_MSG_COMBAT_XP_GAIN = function(text) trackKill(text) end,
   CHAT_MSG_LOOT = function(text) trackLoot(text) end,
   PLAYER_XP_UPDATE = function() trackXP() end,
   QUEST_COMPLETE = function() questTitle = GetTitleText and try(GetTitleText) or nil end,

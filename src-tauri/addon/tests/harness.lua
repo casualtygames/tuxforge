@@ -2,6 +2,7 @@
 -- be run with plain Lua 5.1. See run.sh.
 TEXTS = {}; local texts = TEXTS
 ALL = {}
+REGISTERED = {} -- every event the addon listens for
 function obj(name)
   local o = { shown = true, name = name }
   return setmetatable(o, { __index = function(t, k)
@@ -20,6 +21,7 @@ function obj(name)
     if k:match("^Create") then return function(self) local c = obj(k); c.parent = self; ALL[#ALL+1] = c; return c end end
     if k == "SetVertexColor" then return function(self, r, g, b) self.colour = { r, g, b } end end
     if k == "SetTexture" then return function(self, t) self.tex = t end end
+    if k == "RegisterEvent" then return function(self, ev) REGISTERED[ev] = true end end
     if k == "SetScript" then return function(self, ev, fn) rawset(self, "on" .. ev, fn) end end
     return function() end
   end })
