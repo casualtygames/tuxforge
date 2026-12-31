@@ -7,6 +7,7 @@ import {
   Tooltip,
   duration,
   gold,
+  quality,
   type Described,
   type Item,
   type Tip,
@@ -39,11 +40,102 @@ type Session = {
   zones?: Record<string, string>;
   profStart?: Record<string, number>;
   prof?: Record<string, number>;
+  /** XP from kills; where the character's XP bar stood at the end. */
+  killXP?: number;
+  xpNow?: number;
+  xpMax?: number;
+  /** Copper by where it came from and went: quests, loot, vendor, ... */
+  income?: Record<string, number>;
+  expenses?: Record<string, number>;
+  /** Gear by slot at login and after each change; false is empty. */
+  gearStart?: Record<string, Gear | false>;
+  gearNow?: Record<string, Gear | false>;
+  runs?: Record<string, Run>;
   /** The character's latest session, which the next login finishes. */
   latest?: boolean;
 };
 
+type Gear = Item & { id?: number; l?: number };
+/** A dungeon or raid visit: Unix times in and out, kills, bosses beaten. */
+type Run = {
+  name?: string;
+  kind?: string;
+  difficulty?: number;
+  enter?: number;
+  out?: number;
+  kills?: number;
+  bosses?: Record<string, string>;
+};
+
 const SHOWN = 20;
+const INCOME: Record<string, string> = {
+  quests: "Quest rewards",
+  loot: "Looted coin",
+  vendor: "Sold to vendors",
+  auction: "Auction house",
+  mail: "Mail",
+  trade: "Trades",
+};
+const EXPENSES: Record<string, string> = {
+  training: "Training",
+  repairs: "Repairs",
+  vendor: "Vendor purchases",
+  flights: "Flights",
+  auction: "Auction house",
+  mail: "Mail and postage",
+  trade: "Trades",
+  quests: "Quests",
+};
+const SLOTS: Record<string, string> = {
+  1: "Head",
+  2: "Neck",
+  3: "Shoulders",
+  5: "Chest",
+  6: "Waist",
+  7: "Legs",
+  8: "Feet",
+  9: "Wrists",
+  10: "Hands",
+  11: "Ring",
+  12: "Ring",
+  13: "Trinket",
+  14: "Trinket",
+  15: "Back",
+  16: "Main hand",
+  17: "Off hand",
+  18: "Ranged",
+};
+
+/** Gear slots whose item changed, with what was there before. */
+export function gearChanges(s: Session) {
+  return Object.entries(s.gearNow ?? {})
+    .map(([slot, now]) => [slot, s.gearStart?.[slot], now] as const)
+    .filter(([, was, now]) => (was ? was.id : 0) !== (now ? now.id : 0))
+    .sort(([a], [b]) => Number(a) - Number(b));
+}
+
+/** Copper by source, largest first, with anything unaccounted for as Other. */
+function breakdown(
+  total: number,
+  parts: Record<string, number> | undefined,
+  names: Record<string, string>,
+) {
+  const rows = Object.entries(parts ?? {})
+    .filter(([k, n]) => k !== "other" && n > 0)
+    .map(([k, n]) => [names[k] ?? "Other", n] as [string, number]);
+  const known = rows.reduce((t, [, n]) => t + n, 0);
+  if (parts && total > known) rows.push(["Other", total - known]);
+  return rows.sort((a, b) => b[1] - a[1]);
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="recap-section">
+      <small>{title}</small>
+      {children}
+    </section>
+  );
+}
 const WEEK = 7 * 86400;
 
 function when(s: Session) {
@@ -68,6 +160,24 @@ function Signed({ copper }: { copper: number }) {
     <span className={copper < 0 ? "text-red-300" : ""}>
       {copper < 0 ? "−" : "+"}
       {gold(Math.abs(copper))}
+    </span>
+  );
+}
+
+function GearItem({
+  item,
+  icons,
+  tip,
+}: {
+  item: Gear;
+  icons: Record<string, string>;
+  tip: (t?: Tip) => void;
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <Icon id={String(item.id ?? "")} item={item} icons={icons} tip={tip} />
+      <span style={{ color: quality(item.q) }}>{item.n}</span>
+      {item.l ? <span className="text-zinc-500 text-sm">{item.l}</span> : null}
     </span>
   );
 }
@@ -102,6 +212,34 @@ function Recap({
   const skillUps = Object.entries(s.prof ?? {})
     .map(([name, now]) => [name, s.profStart?.[name] ?? now, now] as const)
     .filter(([, was, now]) => now > was);
+  // XP by source: quests, kills (recorded from this version on), the rest.
+  const questXP = quests.reduce((t, q) => t + (q.xp ?? 0), 0);
+  const killXP = Math.min(s.killXP ?? 0, Math.max(0, (s.xp ?? 0) - questXP));
+  const otherXP = Math.max(0, (s.xp ?? 0) - questXP - killXP);
+  const xpParts = (
+    [
+      ["Quests", questXP, "xp-quests"],
+      ["Kills", killXP, "xp-kills"],
+      [
+        s.killXP === undefined ? "Kills and other" : "Other",
+        otherXP,
+        "xp-other",
+      ],
+    ] as [string, number, string][]
+  ).filter(([, n]) => n > 0);
+  const hours = length(s) / 3600;
+  const perHour = hours >= 0.1 ? (s.xp ?? 0) / hours : 0;
+  const left = (s.xpMax ?? 0) - (s.xpNow ?? 0);
+  const toLevel =
+    s.latest && perHour > 0 && s.xpMax && left > 0
+      ? (left / perHour) * 3600
+      : 0;
+  const earned = breakdown(s.gained ?? 0, s.income, INCOME);
+  const spent = breakdown(s.spent ?? 0, s.expenses, EXPENSES);
+  const gear = gearChanges(s);
+  const runs = Object.entries(s.runs ?? {})
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([, r]) => r);
   const facts: [string, ReactNode][] = [];
   if (levels > 0)
     facts.push([
@@ -141,57 +279,162 @@ function Recap({
       ) : (
         <p className="mt-3 text-zinc-400">A quiet session: nothing gained.</p>
       )}
-      {!!(s.gained || s.spent) && (
-        <p className="text-sm text-zinc-400 mt-2">
-          Earned {gold(s.gained)} · spent {gold(s.spent)}
-        </p>
-      )}
-      {zones.length > 0 && (
-        <p className="text-sm mt-3">
-          <span className="text-zinc-400">Where </span>
-          {zones.join(" → ")}
-        </p>
-      )}
-      {skillUps.length > 0 && (
-        <p className="text-sm mt-1">
-          <span className="text-zinc-400">Professions </span>
-          {skillUps.map(([n, was, now]) => `${n} ${was} → ${now}`).join(" · ")}
-        </p>
-      )}
-      {(good.length > 0 || others > 0) && (
-        <div className="mt-3">
-          <small>Loot</small>
-          <div className="icons">
-            {good.map(([id, item]) => (
-              <Icon key={id} id={id} item={item} icons={icons} tip={tip} />
+      {s.xp ? (
+        <Section title="Experience">
+          <div className="xpbar">
+            {xpParts.map(([label, n, cls]) => (
+              <span
+                key={label}
+                className={cls}
+                style={{ width: `${(n / s.xp!) * 100}%` }}
+              />
             ))}
           </div>
+          <div className="legend">
+            {xpParts.map(([label, n, cls]) => (
+              <span key={label}>
+                <i className={cls} />
+                {label} {n.toLocaleString()} XP
+              </span>
+            ))}
+          </div>
+          {perHour > 0 && (
+            <p className="text-sm text-zinc-400 mt-2">
+              {Math.round(perHour).toLocaleString()} XP per hour
+              {toLevel
+                ? ` · about ${duration(toLevel)} to level ${(s.level ?? 0) + 1} at this pace`
+                : ""}
+            </p>
+          )}
+        </Section>
+      ) : null}
+      {!!(s.gained || s.spent) && (
+        <Section title="Gold">
+          <div className="money">
+            <div>
+              <div className="flex justify-between font-semibold">
+                <span>Earned</span>
+                <span>{gold(s.gained)}</span>
+              </div>
+              {earned.map(([label, n]) => (
+                <div key={label} className="flex justify-between text-sm">
+                  <span className="text-zinc-400">{label}</span>
+                  <span>{gold(n)}</span>
+                </div>
+              ))}
+            </div>
+            <div>
+              <div className="flex justify-between font-semibold">
+                <span>Spent</span>
+                <span>{gold(s.spent)}</span>
+              </div>
+              {spent.map(([label, n]) => (
+                <div key={label} className="flex justify-between text-sm">
+                  <span className="text-zinc-400">{label}</span>
+                  <span>{gold(n)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Section>
+      )}
+      {gear.length > 0 && (
+        <Section title="Gear changes">
+          {gear.map(([slot, was, now]) => (
+            <div key={slot} className="gear-change">
+              <span className="text-zinc-400 slot">
+                {SLOTS[slot] ?? "Slot"}
+              </span>
+              {was ? (
+                <GearItem item={was} icons={icons} tip={tip} />
+              ) : (
+                <span className="text-zinc-500">empty</span>
+              )}
+              <span className="text-zinc-500">→</span>
+              {now ? (
+                <GearItem item={now} icons={icons} tip={tip} />
+              ) : (
+                <span className="text-zinc-500">removed</span>
+              )}
+            </div>
+          ))}
+        </Section>
+      )}
+      {runs.length > 0 && (
+        <Section title="Dungeons">
+          {runs.map((r, n) => {
+            const bosses = Object.values(r.bosses ?? {});
+            return (
+              <div key={n} className="run">
+                <span className="font-semibold">{r.name}</span>
+                <span className="text-zinc-400 text-sm">
+                  {r.kind === "raid" ? "Raid" : "Dungeon"}
+                  {r.enter
+                    ? ` · ${duration(Math.max(0, (r.out ?? s.last ?? r.enter) - r.enter))}`
+                    : ""}
+                  {r.kills ? ` · ${r.kills} kills` : ""}
+                  {bosses.length ? ` · ${bosses.join(", ")}` : ""}
+                </span>
+              </div>
+            );
+          })}
+        </Section>
+      )}
+      {(zones.length > 0 || skillUps.length > 0) && (
+        <Section title="Journey">
+          {zones.length > 0 && (
+            <p className="text-sm">
+              <span className="text-zinc-400">Where </span>
+              {zones.join(" → ")}
+            </p>
+          )}
+          {skillUps.length > 0 && (
+            <p className="text-sm mt-1">
+              <span className="text-zinc-400">Professions </span>
+              {skillUps
+                .map(([n, was, now]) => `${n} ${was} → ${now}`)
+                .join(" · ")}
+            </p>
+          )}
+        </Section>
+      )}
+      {(good.length > 0 || others > 0) && (
+        <Section title="Loot">
+          {good.length > 0 && (
+            <div className="icons">
+              {good.map(([id, item]) => (
+                <Icon key={id} id={id} item={item} icons={icons} tip={tip} />
+              ))}
+            </div>
+          )}
           {others > 0 && (
             <p className="text-sm text-zinc-400 mt-1">
               {good.length ? "and " : ""}
               {others} common item{others === 1 ? "" : "s"}
             </p>
           )}
-        </div>
+        </Section>
       )}
       {quests.length > 0 && (
-        <details className="mt-3">
-          <summary className="text-sm cursor-pointer">
-            {quests.length} quest{quests.length === 1 ? "" : "s"} turned in
-          </summary>
-          <ul className="quests">
-            {quests.map((q, n) => (
-              <li key={n}>
-                <span>{q.name}</span>
-                <span className="text-zinc-400">
-                  {q.xp ? `${q.xp.toLocaleString()} XP` : ""}
-                  {q.xp && q.money ? " · " : ""}
-                  {q.money ? gold(q.money) : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
+        <Section title="Quests">
+          <details>
+            <summary className="text-sm cursor-pointer">
+              {quests.length} quest{quests.length === 1 ? "" : "s"} turned in
+            </summary>
+            <ul className="quests">
+              {quests.map((q, n) => (
+                <li key={n}>
+                  <span>{q.name}</span>
+                  <span className="text-zinc-400">
+                    {q.xp ? `${q.xp.toLocaleString()} XP` : ""}
+                    {q.xp && q.money ? " · " : ""}
+                    {q.money ? gold(q.money) : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </Section>
       )}
     </div>
   );
@@ -240,11 +483,15 @@ export function Sessions({ enabled }: { enabled: boolean }) {
     () =>
       [
         ...new Set(
-          visible.flatMap((s) =>
-            Object.values(s.loot ?? {})
+          visible.flatMap((s) => [
+            ...Object.values(s.loot ?? {})
               .filter((i) => (i.q ?? 1) >= 2 && i.i)
               .map((i) => i.i!),
-          ),
+            ...gearChanges(s)
+              .flatMap(([, was, now]) => [was, now])
+              .filter((g): g is Gear => !!g && !!g.i)
+              .map((g) => g.i!),
+          ]),
         ),
       ].filter((i) => !(i in icons)),
     [visible],

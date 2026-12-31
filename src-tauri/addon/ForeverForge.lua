@@ -503,8 +503,9 @@ local function newSession(key)
     key = key, name = UnitName("player"), realm = GetRealmName and GetRealmName() or "",
     classID = classID, className = className,
     start = time(), last = time(), startLevel = level, level = level,
-    xp = 0, gained = 0, spent = 0, kills = 0, deaths = 0,
+    xp = 0, killXP = 0, gained = 0, spent = 0, kills = 0, deaths = 0,
     quests = {}, loot = {}, zones = {}, profStart = {}, prof = {},
+    income = {}, expenses = {}, gearStart = {}, gearNow = {}, runs = {},
   }
 end
 
@@ -516,6 +517,50 @@ local function addZone()
   if #session.zones < 40 then session.zones[#session.zones + 1] = zone end
 end
 
+-- Where gold came from and went, told by the window that was open when it
+-- changed (or had just closed: a flight is paid as the map closes).
+local openNow, closedAt, repairAt = {}, {}, nil
+local WINDOWS = {
+  MERCHANT_SHOW = { "vendor", true }, MERCHANT_CLOSED = { "vendor", false },
+  TRAINER_SHOW = { "training", true }, TRAINER_CLOSED = { "training", false },
+  TAXIMAP_OPENED = { "flights", true }, TAXIMAP_CLOSED = { "flights", false },
+  MAIL_SHOW = { "mail", true }, MAIL_CLOSED = { "mail", false },
+  AUCTION_HOUSE_SHOW = { "auction", true }, AUCTION_HOUSE_CLOSED = { "auction", false },
+  TRADE_SHOW = { "trade", true }, TRADE_CLOSED = { "trade", false },
+  LOOT_OPENED = { "loot", true }, LOOT_CLOSED = { "loot", false },
+  QUEST_COMPLETE = { "quests", true }, QUEST_FINISHED = { "quests", false },
+}
+local function window(event)
+  local w = WINDOWS[event]
+  if not w then return end
+  openNow[w[1]] = w[2] or nil
+  if not w[2] then closedAt[w[1]] = time() end
+end
+if hooksecurefunc then
+  pcall(hooksecurefunc, "RepairAllItems", function() repairAt = time() end)
+end
+-- An open window first, else one closed in the last few seconds.
+local MONEY_ORDER = { "quests", "loot", "vendor", "training", "flights", "auction", "mail", "trade" }
+local function moneyKind(gain)
+  local kind
+  for _, k in ipairs(MONEY_ORDER) do
+    if openNow[k] then kind = k; break end
+  end
+  if not kind then
+    for _, k in ipairs(MONEY_ORDER) do
+      if closedAt[k] and time() - closedAt[k] <= 3 then kind = k; break end
+    end
+  end
+  if kind == "vendor" and not gain and repairAt and time() - repairAt <= 3 then
+    repairAt = nil
+    return "repairs"
+  end
+  return kind or "other"
+end
+local function addTo(list, kind, n)
+  list[kind] = (list[kind] or 0) + n
+end
+
 -- Gold, read while playing. At logout the game reports 0, so that save
 -- keeps the last reading. Changes count towards the session.
 local moneyNow
@@ -525,10 +570,14 @@ local function scanMoney()
   -- Right after login gold can read 0 before it arrives; that's no income.
   local settling = moneyNow == 0 and session and time() - session.start < 15
   if session and moneyNow and m ~= moneyNow and not settling then
+    session.income = session.income or {}
+    session.expenses = session.expenses or {}
     if m > moneyNow then
       session.gained = session.gained + (m - moneyNow)
+      addTo(session.income, moneyKind(true), m - moneyNow)
     else
       session.spent = session.spent + (moneyNow - m)
+      addTo(session.expenses, moneyKind(false), moneyNow - m)
     end
     session.last = time()
   end
@@ -549,6 +598,8 @@ local function trackXP()
     end
   end
   xpSeen, maxSeen = xp, max
+  -- Where the character stands, for time to the next level.
+  session.xpNow, session.xpMax = xp, max
   session.level = math.max(session.level or 0, UnitLevel("player") or 0)
   session.last = time()
 end
@@ -568,8 +619,71 @@ local function startSession(isLogin)
   end
   session = current
   xpSeen, maxSeen = try(UnitXP, "player"), try(UnitXPMax, "player")
+  session.xpNow, session.xpMax = xpSeen, maxSeen
   pcall(scanMoney)
   addZone()
+end
+
+-- Gear: what each slot held at login and what it holds now. Shirt and
+-- tabard don't count. An item is { id, n = name, q = quality, i = icon,
+-- l = item level }; false is an empty slot.
+local GEAR_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
+local function slotItem(slot)
+  local id = try(GetInventoryItemID, "player", slot)
+  if not id then return false end
+  local link = try(GetInventoryItemLink, "player", slot)
+  local level = link and GetDetailedItemLevelInfo and try(GetDetailedItemLevelInfo, link)
+  return { id = id, n = link and link:match("%[(.-)%]"), q = (try(GetInventoryItemQuality, "player", slot)),
+    i = (try(GetInventoryItemTexture, "player", slot)), l = type(level) == "number" and level or nil }
+end
+-- Slots read at login, again a moment later in case the game hadn't
+-- loaded them yet. A slot that has changed since keeps its first reading.
+local function gearSnapshot()
+  if not session then return end
+  session.gearStart = session.gearStart or {}
+  session.gearNow = session.gearNow or {}
+  for _, slot in ipairs(GEAR_SLOTS) do
+    if session.gearNow[slot] == nil and not session.gearStart[slot] then
+      session.gearStart[slot] = slotItem(slot)
+    end
+  end
+end
+local function trackGear(slot)
+  if not session or type(slot) ~= "number" or slot == 4 or slot == 19 or slot > 18 then return end
+  gearSnapshot()
+  session.gearNow[slot] = slotItem(slot)
+end
+
+-- Dungeon and raid runs: { name, kind, difficulty, enter, out, kills,
+-- bosses }. Coming back in soon after leaving (a corpse run) carries on
+-- the same run.
+local function trackInstance()
+  if not session then return end
+  session.runs = session.runs or {}
+  local runs = session.runs
+  local last = runs[#runs]
+  local inside, kind = try(IsInInstance)
+  local name, _, _, difficulty = try(GetInstanceInfo)
+  if inside and (kind == "party" or kind == "raid") and type(name) == "string" then
+    if last and last.name == name and (not last.out or time() - last.out < 900) then
+      last.out = nil
+    elseif #runs < 50 then
+      runs[#runs + 1] = { name = name, kind = kind, difficulty = difficulty, enter = time(), kills = 0, bosses = {} }
+    end
+  elseif last and not last.out then
+    last.out = time()
+  end
+end
+local function openRun()
+  local runs = session and session.runs
+  local last = runs and runs[#runs]
+  if last and not last.out then return last end
+end
+local function trackBoss(_, name, _, _, success)
+  local run = openRun()
+  if not run or success ~= 1 or type(name) ~= "string" then return end
+  for _, b in ipairs(run.bosses) do if b == name then return end end
+  run.bosses[#run.bosses + 1] = name
 end
 
 -- Profession levels as they were at the start and are now.
@@ -675,6 +789,9 @@ local function trackKill(text)
   if not session or not KILL or type(text) ~= "string" then return end
   if text:find(KILL) then
     session.kills = session.kills + 1
+    session.killXP = (session.killXP or 0) + (tonumber(text:match(KILL .. "(%d+)")) or 0)
+    local run = openRun()
+    if run then run.kills = (run.kills or 0) + 1 end
     session.last = time()
   end
 end
@@ -1065,25 +1182,35 @@ for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOT
   pcall(frame.RegisterEvent, frame, event)
 end
 -- Session recaps.
-for _, event in ipairs({ "PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "QUEST_COMPLETE", "CHAT_MSG_LOOT", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_DEAD", "ZONE_CHANGED_NEW_AREA" }) do
+for _, event in ipairs({ "PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "CHAT_MSG_LOOT", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_DEAD", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END" }) do
   pcall(frame.RegisterEvent, frame, event)
 end
+for event in pairs(WINDOWS) do pcall(frame.RegisterEvent, frame, event) end
 local SESSION_EVENTS = {
   CHAT_MSG_COMBAT_XP_GAIN = function(text) trackKill(text) end,
   CHAT_MSG_LOOT = function(text) trackLoot(text) end,
   PLAYER_XP_UPDATE = function() trackXP() end,
-  QUEST_COMPLETE = function() questTitle = GetTitleText and try(GetTitleText) or nil end,
-  QUEST_TURNED_IN = function(id, xp, money) trackQuest(id, xp, money) end,
+  ENCOUNTER_END = trackBoss,
+  QUEST_TURNED_IN = function(id, xp, money)
+    window("QUEST_FINISHED")
+    trackQuest(id, xp, money)
+  end,
   PLAYER_DEAD = function()
     if session then session.deaths = session.deaths + 1; session.last = time() end
   end,
-  ZONE_CHANGED_NEW_AREA = function() addZone() end,
+  ZONE_CHANGED_NEW_AREA = function() addZone(); trackInstance() end,
 }
+for event in pairs(WINDOWS) do
+  SESSION_EVENTS[event] = function()
+    if event == "QUEST_COMPLETE" then questTitle = GetTitleText and try(GetTitleText) or nil end
+    window(event)
+  end
+end
 local askedPlayed
-frame:SetScript("OnEvent", function(_, event, name, extra, third)
+frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
   local track = SESSION_EVENTS[event]
   if track then
-    pcall(track, name, extra, third)
+    pcall(track, name, extra, third, ...)
     return
   end
   if event == "BANKFRAME_OPENED" or event == "BANKFRAME_CLOSED" then
@@ -1103,7 +1230,7 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third)
     return
   end
   if event == "PLAYER_EQUIPMENT_CHANGED" or event == "SKILL_LINES_CHANGED" then
-    if event == "PLAYER_EQUIPMENT_CHANGED" then pcall(scanGear) end
+    if event == "PLAYER_EQUIPMENT_CHANGED" then pcall(scanGear); pcall(trackGear, name) end
     pcall(scanStats)
     return
   end
@@ -1134,10 +1261,15 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third)
     -- name, extra: isInitialLogin, isReloadingUi. Without them (older
     -- clients) the first one after the addon loads counts as a login.
     local isLogin = name == true or (name == nil and extra == nil and not session)
+    -- No window stays open through a loading screen.
+    for kind in pairs(openNow) do openNow[kind] = nil end
     pcall(startSession, isLogin)
+    pcall(gearSnapshot)
+    pcall(trackInstance)
     hookTalents()
     place()
     C_Timer.After(3, function()
+      pcall(gearSnapshot)
       pcall(saveCharacter)
       if not askedPlayed and RequestTimePlayed then
         askedPlayed = true
