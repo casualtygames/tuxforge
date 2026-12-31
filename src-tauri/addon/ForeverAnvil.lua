@@ -796,7 +796,7 @@ local function trackKill(text)
   end
 end
 
--- The session so far, for /fa recap.
+-- The session so far, for /fanvil recap.
 local function recap()
   if not session then return "No session yet." end
   local minutes = math.floor((time() - session.start) / 60)
@@ -1289,7 +1289,7 @@ local function setShown(show)
   ForeverAnvilDB.hidden = not show
   update()
   if not show then
-    print("ForeverAnvil: panel off. /fa or the minimap button turns it back on.")
+    print("ForeverAnvil: panel off. /fanvil or the minimap button turns it back on.")
   elseif not plan then
     print(planSpec == 2
       and "ForeverAnvil: no build chosen for your Secondary talents. Choose one on the Talents page in the app, then /reload."
@@ -1373,16 +1373,16 @@ login:SetScript("OnEvent", function()
 end)
 
 local HELP = {
-  "/fa — turn the panel on or off (it shows while you have a talent point to spend)",
-  "/fa lock, /fa unlock — stop or allow dragging the panel",
-  "/fa reset — move the panel back to its starting place",
-  "/fa minimap — show or hide the minimap button",
-  "/fa list — show or hide the list of next talents beside the talent window",
-  "/fa recap — what you've done this session so far",
+  "/fanvil — turn the panel on or off (it shows while you have a talent point to spend)",
+  "/fanvil lock, /fanvil unlock — stop or allow dragging the panel",
+  "/fanvil reset — move the panel back to its starting place",
+  "/fanvil minimap — show or hide the minimap button",
+  "/fanvil list — show or hide the list of next talents beside the talent window",
+  "/fanvil recap — what you've done this session so far",
 }
 
 SLASH_FOREVERANVIL1 = "/foreveranvil"
-SLASH_FOREVERANVIL2 = "/fa"
+SLASH_FOREVERANVIL2 = "/fanvil"
 -- The command from before the rename.
 SLASH_FOREVERANVIL3 = "/ff"
 SlashCmdList.FOREVERANVIL = function(msg)
@@ -1395,13 +1395,13 @@ SlashCmdList.FOREVERANVIL = function(msg)
   elseif msg == "minimap" then
     ForeverAnvilDB.minimapHidden = not ForeverAnvilDB.minimapHidden
     button:SetShown(not ForeverAnvilDB.minimapHidden)
-    print("ForeverAnvil: minimap button " .. (ForeverAnvilDB.minimapHidden and "hidden. /fa minimap brings it back." or "shown."))
+    print("ForeverAnvil: minimap button " .. (ForeverAnvilDB.minimapHidden and "hidden. /fanvil minimap brings it back." or "shown."))
   elseif msg == "recap" then
     for line in recap():gmatch("[^\n]+") do print("|cffffd100ForeverAnvil|r " .. line) end
   elseif msg == "list" then
     ForeverAnvilDB.noList = not ForeverAnvilDB.noList
     placeList()
-    print("ForeverAnvil: talent list " .. (ForeverAnvilDB.noList and "hidden. /fa list brings it back." or "shown beside the talent window."))
+    print("ForeverAnvil: talent list " .. (ForeverAnvilDB.noList and "hidden. /fanvil list brings it back." or "shown beside the talent window."))
   elseif msg == "" or msg == "show" or msg == "hide" or msg == "toggle" then
     setShown(msg == "show" or (msg ~= "hide" and ForeverAnvilDB.hidden == true))
   else

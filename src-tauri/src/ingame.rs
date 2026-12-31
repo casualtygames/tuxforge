@@ -171,7 +171,7 @@ fn install(base: &Path, plans: &str) -> Result<()> {
         std::fs::write(dir.join(MARKER), "Written by the ForeverAnvil app. Turn it off on the Talents page.\n")?;
     }
     let toc = format!(
-        "## Interface: {}\n## Title: ForeverAnvil\n## Notes: Follow your ForeverAnvil talent build in game. /fa to show or hide.\n## Author: ForeverAnvil\n## Version: {}\n## SavedVariables: ForeverAnvilDB\n\nBuild.lua\nForeverAnvil.lua\n",
+        "## Interface: {}\n## Title: ForeverAnvil\n## Notes: Follow your ForeverAnvil talent build in game. /fanvil to show or hide.\n## Author: ForeverAnvil\n## Version: {}\n## SavedVariables: ForeverAnvilDB\n\nBuild.lua\nForeverAnvil.lua\n",
         game::current().interface(),
         selfupdate::current()
     );

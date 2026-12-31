@@ -15,8 +15,7 @@ version=$1 appimage=$2 sig=$3 notes=$4
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "bad version $version"
 for f in "$appimage" "$sig" "$notes"; do [[ -r $f ]] || die "can't read $f"; done
 
-# The bucket keeps its name from before the rename: R2 buckets can't be renamed.
-bucket=foreverforge
+bucket=foreveranvil
 prefix=foreveranvil
 host=https://downloads.casualty.games
 zone_name=casualty.games

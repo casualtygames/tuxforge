@@ -563,7 +563,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         </label>
         <span className="text-xs text-zinc-400">
           {ingame
-            ? "The ForeverAnvil addon shows your next talent for the build your active spec follows. Its panel appears while you have a point to spend. In the talent window the next talent glows blue when you can take it and grey until then, and a list beside it shows every talent still to take. After changing a build, type /reload in game. /fa or the minimap button turns the panel on or off."
+            ? "The ForeverAnvil addon shows your next talent for the build your active spec follows. Its panel appears while you have a point to spend. In the talent window the next talent glows blue when you can take it and grey until then, and a list beside it shows every talent still to take. After changing a build, type /reload in game. /fanvil or the minimap button turns the panel on or off."
             : "Adds a small ForeverAnvil addon that shows your next talent while you level."}
         </span>
         {ingameError && (
