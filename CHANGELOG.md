@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.7.2
+
 - Fixed: after reopening ForeverForge, My addons said "Checked 33 min ago" but listed every addon as Not checked when "Check for updates when ForeverForge opens" was off. The last check's results now come back every time.
 
 ## 1.7.1
