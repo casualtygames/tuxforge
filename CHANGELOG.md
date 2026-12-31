@@ -6,6 +6,10 @@ developers.
 
 ## Unreleased
 
+## Unreleased
+
+- Fixed: backup sizes over a gigabyte showed as "1.1BB". Sizes now read like 3.2 MB or 1.1 GB.
+
 ## 1.7.0
 
 - Session recaps: a new Sessions page shows what each play session brought, for every character: time played, levels and XP gained (from quests, kills and other, with XP per hour and time to the next level), gold earned and spent and what on (quest rewards, loot, vendors, repairs, training, flights, mail, auction house, trades), gear changes, dungeon and raid runs with bosses beaten, quests turned in, loot, kills, deaths, zones visited and profession skill-ups, plus totals for the week. Each kind of data has its own section. In game, /ff recap shows the session so far. Recaps appear after you log out or /reload.

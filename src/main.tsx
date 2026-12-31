@@ -84,12 +84,19 @@ function Confirm({
     </Dialog>
   );
 }
-const bytes = new Intl.NumberFormat("en", {
-  notation: "compact",
-  style: "unit",
-  unit: "byte",
-  unitDisplay: "narrow",
-});
+/** Sizes as 820 B, 14 KB, 3.2 MB, 1.1 GB. */
+const bytes = {
+  format(n: number) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) {
+      n /= 1024;
+      i++;
+    }
+    const shown = i && n < 10 ? n.toFixed(1) : Math.round(n).toString();
+    return `${shown} ${units[i]}`;
+  },
+};
 const describe = (b: Backup) =>
   b.addons
     .map(
