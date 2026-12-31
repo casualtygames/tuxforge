@@ -1,7 +1,7 @@
 {
   "productName": "TuxForge",
   "identifier": "io.tuxforge.desktop",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "build": {
     "frontendDist": "../dist",
     "beforeBuildCommand": "bun run build",
