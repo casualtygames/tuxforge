@@ -1383,8 +1383,6 @@ local HELP = {
 
 SLASH_FOREVERANVIL1 = "/foreveranvil"
 SLASH_FOREVERANVIL2 = "/fanvil"
--- The command from before the rename.
-SLASH_FOREVERANVIL3 = "/ff"
 SlashCmdList.FOREVERANVIL = function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
   if msg == "lock" or msg == "unlock" then

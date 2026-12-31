@@ -34,7 +34,12 @@ account=$(api "$cf/zones/$zone" | jq -r '.result.account.id // empty')
 [[ -n $zone && -n $account ]] || die "the token can't see $zone_name"
 
 # The latest release on R2, not a cached copy.
-curl -fsS -H 'Cache-Control: no-cache' "https://downloads.casualty.games/foreveranvil/latest.json?$(date +%s)" > "$work/release.json"
+# Until the first release under the new name, the last one before the rename.
+for prefix in foreveranvil foreverforge; do
+    curl -fsS -H 'Cache-Control: no-cache' "https://downloads.casualty.games/$prefix/latest.json?$(date +%s)" \
+        > "$work/release.json" 2>/dev/null && break
+done
+[[ -s $work/release.json ]] || die "no latest.json on downloads.casualty.games"
 
 out=$work/dist
 mkdir -p "$out/foreveranvil/img"
