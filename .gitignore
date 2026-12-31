@@ -4,3 +4,4 @@ src-tauri/target
 .env*
 compile.log
 src-tauri/gen
+.wrangler
