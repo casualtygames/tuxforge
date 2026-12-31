@@ -108,9 +108,13 @@ Write player-facing notes under `## Unreleased` in `CHANGELOG.md` as you go. To 
 - The signing key at `~/.config/foreverforge-release/signing.pem`. Keep a backup somewhere safe. Without it, installed copies will refuse every future release until the public key in the app is changed and installed by hand.
 - A Codeberg access token with `write:repository`, either in `CODEBERG_TOKEN` or stored with `secret-tool store --label="ForeverForge releases" service codeberg.org purpose foreverforge-release`.
 
-After publishing, `release.sh` updates the website at [casualty.games/foreverforge](https://casualty.games/foreverforge/) with `site/deploy.sh`. The script fills `site/foreverforge.html` with the latest release from Codeberg (version, size, date, download link and notes), adds the README screenshots and deploys to the Cloudflare Pages project `casualty-games` with Wrangler. It needs a Cloudflare API token with DNS edit and Zone read on casualty.games and Cloudflare Pages edit on the account, in `CLOUDFLARE_API_TOKEN` or stored with `secret-tool store --label="Cloudflare ForeverForge" service cloudflare.com purpose foreverforge`. Run it alone to update the site without a release.
+After publishing on Codeberg, `release.sh` does three more things. A failure in any of them leaves the release as it is and says what to rerun.
 
-Codeberg gives each account limited storage, and every release adds an AppImage of about 100 MB. When an upload fails with `quota exceeded`, delete the AppImages from old releases: the app only ever updates to the latest one.
+1. **Uploads to R2.** `site/downloads.sh` uploads the AppImage and its signature to the Cloudflare R2 bucket `foreverforge`, served at `downloads.casualty.games/foreverforge/`, and rewrites `latest.json` there (version, date, links, size, SHA-256 and notes). Every version is kept on R2.
+2. **Clears old Codeberg files.** Codeberg gives each account limited storage and every AppImage is about 100 MB, so only the newest 5 releases keep their files there. Older releases keep their notes and tags. The app's self-update only ever uses the latest release.
+3. **Updates the website.** `site/deploy.sh` fills `site/foreverforge.html` from `latest.json`, adds the README screenshots and deploys to the Cloudflare Pages project `casualty-games` with Wrangler, at [casualty.games/foreverforge](https://casualty.games/foreverforge/). `casualty.games/foreverforge/download` always redirects to the newest AppImage on R2. Run the script alone to update the site without a release.
+
+Both scripts need a Cloudflare API token with DNS edit and Zone read on casualty.games, and Cloudflare Pages edit and Workers R2 Storage edit on the account. It's read from `CLOUDFLARE_API_TOKEN` or from the keyring, stored with `secret-tool store --label="Cloudflare ForeverForge" service cloudflare.com purpose foreverforge`. Wrangler runs on Bun (`bunx --bun`), as it needs a newer Node than some systems have.
 
 ### Session recaps
 

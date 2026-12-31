@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Publishes casualty.games/foreverforge on Cloudflare Pages.
 #
-# The page shows the latest release from Codeberg: its version, size, date,
-# download link and notes. Run it after each release (release.sh does).
+# The page shows the latest release on downloads.casualty.games (R2): its
+# version, size, date, download link and notes, from latest.json, which
+# site/downloads.sh writes. casualty.games/foreverforge/download always leads
+# to the newest AppImage. Run it after each release (release.sh does).
 #
 # Needs a Cloudflare API token with DNS edit and Zone read on casualty.games
 # and Cloudflare Pages edit on the account, in CLOUDFLARE_API_TOKEN or the
@@ -31,34 +33,37 @@ zone=$(api "$cf/zones?name=$zone_name" | jq -r '.result[0].id // empty')
 account=$(api "$cf/zones/$zone" | jq -r '.result.account.id // empty')
 [[ -n $zone && -n $account ]] || die "the token can't see $zone_name"
 
-# The latest release, as the app's self-update sees it.
-curl -fsS -A "$ua" "https://codeberg.org/api/v1/repos/$repo/releases/latest" > "$work/release.json"
+# The latest release on R2, not a cached copy.
+curl -fsS -H 'Cache-Control: no-cache' "https://downloads.casualty.games/foreverforge/latest.json?$(date +%s)" > "$work/release.json"
 
 out=$work/dist
 mkdir -p "$out/foreverforge/img"
 cp site/site.css "$out/foreverforge/"
 cp public/forge.png "$out/foreverforge/"
 cp docs/screenshots/* "$out/foreverforge/img/"
-# casualty.games itself has nothing else yet.
-printf '/ /foreverforge/ 302\n' > "$out/_redirects"
+# casualty.games itself has nothing else yet. /foreverforge/download is a
+# link to the newest AppImage that never changes.
+{
+    printf '/ /foreverforge/ 302\n'
+    printf '/foreverforge/download %s 302\n' "$(jq -r .appimage "$work/release.json")"
+} > "$out/_redirects"
 python3 - "$work/release.json" site/foreverforge.html "$out/foreverforge/index.html" <<'EOF'
 import html, json, re, sys
 from datetime import datetime
 release = json.load(open(sys.argv[1]))
-app = next(a for a in release["assets"] if a["name"].endswith(".AppImage"))
 def inline(text):
     text = html.escape(text, quote=False)
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
     text = re.sub(r"`(.+?)`", r"<code>\1</code>", text)
     return re.sub(r"\[(.+?)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', text)
-items = [l[2:] for l in release["body"].splitlines() if l.startswith("- ")]
+items = [l[2:] for l in release["notes"].splitlines() if l.startswith("- ")]
 notes = "<ul>" + "".join(f"<li>{inline(i)}</li>" for i in items) + "</ul>"
-date = datetime.fromisoformat(release["published_at"]).strftime("%B %-d, %Y")
+date = datetime.fromisoformat(release["date"].replace("Z", "+00:00")).strftime("%B %-d, %Y")
 page = open(sys.argv[2]).read()
 for key, value in {
-    "VERSION": release["tag_name"].lstrip("v"),
-    "DOWNLOAD": html.escape(app["browser_download_url"]),
-    "SIZE": f'{app["size"] / 1048576:.0f} MB',
+    "VERSION": release["version"],
+    "DOWNLOAD": "/foreverforge/download",
+    "SIZE": f'{release["size"] / 1048576:.0f} MB',
     "DATE": date,
     "NOTES": notes,
 }.items():

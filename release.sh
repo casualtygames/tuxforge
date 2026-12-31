@@ -95,6 +95,24 @@ for f in "$asset" "$asset.sig"; do
         die "uploading $f failed; finish the release at https://codeberg.org/$repo/releases"
 done
 echo "Published https://codeberg.org/$repo/releases/tag/v$version"
-# The website shows the latest release. A failure here leaves the release as it is.
-bash site/deploy.sh || echo "release: the website wasn't updated; run bash site/deploy.sh" >&2
+
+# Failures from here on leave the release itself as it is.
+warn() { echo "release: $*" >&2; }
+# Every version is also kept on downloads.casualty.games (R2), where the
+# website's download comes from.
+bash site/downloads.sh "$version" "$work/$asset" "$work/$asset.sig" "$work/notes" ||
+    warn "the R2 upload failed; run: bash site/downloads.sh $version <AppImage> <signature> <notes>"
+# Codeberg's storage is limited: only the newest $codeberg_keep releases keep
+# their files there. The app only ever updates to the latest one.
+codeberg_keep=5
+curl -fsS -H @"$work/auth" "$api/releases?limit=50" |
+    jq -r '.[] | select(.assets | length > 0) | "\(.tag_name | ltrimstr("v")) \(.id)"' |
+    sort -V -r | tail -n +$((codeberg_keep + 1)) | while read -r old id; do
+        curl -fsS -H @"$work/auth" "$api/releases/$id" | jq -r '.assets[].id' | while read -r a; do
+            curl -fsS -X DELETE -H @"$work/auth" "$api/releases/$id/assets/$a" || warn "couldn't remove a file of v$old"
+        done
+        echo "Removed the files of v$old from Codeberg (still on downloads.casualty.games)"
+    done || warn "clearing old Codeberg files failed"
+# The website shows the latest release.
+bash site/deploy.sh || warn "the website wasn't updated; run bash site/deploy.sh"
 echo "Install it here with Gear Lever, or: bash install-user.sh"
