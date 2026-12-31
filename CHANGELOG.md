@@ -9,7 +9,7 @@ developers.
 - **ForeverAnvil is now TuxForge.** Sorry for the second rename in a day: Forever Anvil turned out to be a popular WoW Forever addon too, and it even uses the same addon folder. TuxForge is a name nobody else uses here. As before, everything carries over by itself the first time TuxForge opens: settings, saved builds, backups, API key, addon links, characters and session history.
 - The in-game addon is now called TuxForge too, and replaces the ForeverAnvil or ForeverForge one this app made, keeping your builds. Its command is `/tux` (or `/tuxforge`). The CurseForge addons ForeverForge and Forever Anvil are never touched.
 - The website moved to [casualty.games/tuxforge](https://casualty.games/tuxforge/). Old links still work.
-- New icon: Tux the penguin in the forge's flames, instead of the F.
+- New icon: a penguin on the anvil, instead of the F in the flames.
 
 ## 1.8.0
 
