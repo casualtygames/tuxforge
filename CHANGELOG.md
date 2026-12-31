@@ -1,6 +1,6 @@
 # Changelog
 
-Notes under **Unreleased** become the next release's notes on Codeberg and in
+Notes under **Unreleased** become the next release's notes on GitHub and in
 the app's "What's new" when `release.sh` runs. Write them for players, not
 developers.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs the locally built AppImage for this user, with a menu entry.
-# For releases from Codeberg, opening the .AppImage with Gear Lever does the
+# For releases from GitHub or the website, opening the .AppImage with Gear Lever does the
 # same; use one or the other, or you'll get two menu entries.
 set -euo pipefail
 cd "$(dirname "$0")"

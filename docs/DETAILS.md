@@ -106,15 +106,15 @@ TuxForge checks `https://downloads.casualty.games/tuxforge/latest.json` when it 
 Write player-facing notes under `## Unreleased` in `CHANGELOG.md` as you go. To publish a release, run `bash release.sh 1.1.0`, optionally followed by a notes file. Without one, the Unreleased section becomes the release notes and gets the version's heading. If it's empty, the notes list the commits since the last release. The script refuses to run with uncommitted changes, off `main`, or with a version that isn't newer. Then it bumps the version, builds and tests, signs, commits, tags, pushes and uploads. It needs:
 
 - The signing key at `~/.config/tuxforge-release/signing.pem`. Keep a backup somewhere safe. Without it, installed copies will refuse every future release until the public key in the app is changed and installed by hand.
-- A Codeberg access token with `write:repository`, either in `CODEBERG_TOKEN` or stored with `secret-tool store --label="TuxForge releases" service codeberg.org purpose tuxforge-release`.
 - A GitHub fine-grained token for `casualtygames/tuxforge` with Contents read and write, either in `GITHUB_TOKEN` or stored with `secret-tool store --label="TuxForge GitHub releases" service github.com purpose tuxforge-release`.
 
-After publishing on Codeberg, `release.sh` does four more things. A failure in any of them leaves the release as it is and says what to rerun.
+After pushing, `release.sh` does three more things:
 
-1. **Publishes on GitHub.** `github-release.sh` creates the same release on GitHub, with the AppImage and its signature. GitHub keeps every release's files.
-2. **Uploads to R2.** `site/downloads.sh` uploads the AppImage and its signature to the Cloudflare R2 bucket `tuxforge`, under `tuxforge/`, served at `downloads.casualty.games/tuxforge/`, and rewrites `latest.json` there (version, date, links, size, SHA-256 and notes). Every version is kept on R2; those from under the earlier names stay under `foreverforge/` and `foreveranvil/`, and `foreveranvil/latest.json` keeps being written for 1.8.0 installs.
-3. **Clears old Codeberg files.** Codeberg gives each account limited storage and every AppImage is about 100 MB, so only the newest 5 releases keep their files there. Older releases keep their notes and tags. Installs from before the rename (1.7.2 and older) update from Codeberg's latest release and look for `ForeverForge-<version>-x86_64.AppImage`, so the newest release also carries a copy under that name; older releases lose theirs.
-4. **Updates the website.** `site/deploy.sh` fills `site/tuxforge.html` from `latest.json`, adds the README screenshots and deploys to the Cloudflare Pages project `casualty-games` with Wrangler, at [casualty.games/tuxforge](https://casualty.games/tuxforge/). `casualty.games/tuxforge/download` always redirects to the newest AppImage on R2. Run the script alone to update the site without a release.
+1. **Publishes on GitHub.** `github-release.sh` creates the release on GitHub, with the notes, the AppImage and its signature. If this fails, the script stops and says what to rerun.
+2. **Uploads to R2.** `site/downloads.sh` uploads the AppImage and its signature to the Cloudflare R2 bucket `tuxforge`, under `tuxforge/`, served at `downloads.casualty.games/tuxforge/`, and rewrites `latest.json` there (version, date, links, size, SHA-256 and notes). Every version is kept on R2; those from under the earlier names stay under `foreverforge/` and `foreveranvil/`.
+3. **Updates the website.** `site/deploy.sh` fills `site/tuxforge.html` from `latest.json`, adds the README screenshots and deploys to the Cloudflare Pages project `casualty-games` with Wrangler, at [casualty.games/tuxforge](https://casualty.games/tuxforge/). `casualty.games/tuxforge/download` always redirects to the newest AppImage on R2. Run the script alone to update the site without a release.
+
+A failure in the R2 upload or the website leaves the release as it is and says what to rerun.
 
 Both scripts need a Cloudflare API token with DNS edit and Zone read on casualty.games, and Cloudflare Pages edit and Workers R2 Storage edit on the account. It's read from `CLOUDFLARE_API_TOKEN` or from the keyring, stored with `secret-tool store --label="Cloudflare TuxForge" service cloudflare.com purpose tuxforge`. Wrangler runs on Bun (`bunx --bun`), as it needs a newer Node than some systems have.
 
@@ -143,4 +143,4 @@ The app was called ForeverForge until 1.7.2 and ForeverAnvil in 1.8.0. Both name
 
 Earlier names are still read where they're found: `.foreveranvil.json` and `.foreverforge.json` addon links (until an update writes `.tuxforge.json`), the CurseForge key saved under `io.foreveranvil.desktop` or `io.foreverforge.desktop` in the keyring (copied to the current name when found, and removed with it), exported `foreveranvil-addons` and `foreverforge-addons` lists, and the earlier addons' saved data, `SavedVariables/ForeverAnvil.lua` and `ForeverForge.lua`, read-only. Only entries shaped like this addon's are used, since the CurseForge addons may use the same variable names. Characters and sessions from them are shown alongside the current addon's, so history carries over; for a character in several, the newest save wins.
 
-Updates keep working from every earlier version: 1.8.0 reads `foreveranvil/latest.json`, which `site/downloads.sh` keeps writing, and 1.7.2 and older read Codeberg's latest release (see above). The website's earlier addresses redirect to casualty.games/tuxforge.
+The website's earlier addresses redirect to casualty.games/tuxforge.

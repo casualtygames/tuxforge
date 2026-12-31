@@ -16,8 +16,7 @@ cd "$(dirname "$0")/.."
 die() { echo "site: $*" >&2; exit 1; }
 zone_name=casualty.games
 project=casualty-games
-repo=casualty/tuxforge
-ua="TuxForge site (+https://codeberg.org/$repo)"
+ua="TuxForge site (+https://github.com/casualtygames/tuxforge)"
 cf=https://api.cloudflare.com/client/v4
 
 token=${CLOUDFLARE_API_TOKEN:-$(secret-tool lookup service cloudflare.com purpose tuxforge 2>/dev/null || true)}

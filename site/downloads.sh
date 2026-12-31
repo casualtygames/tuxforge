@@ -50,8 +50,4 @@ jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 r2 put "$bucket/$prefix/latest.json" --file "$work/latest.json" \
     --content-type application/json --cache-control "max-age=60" >/dev/null
 echo "Updated $host/$prefix/latest.json"
-# Installs of 1.8.0, when the app was called ForeverAnvil, look here.
-r2 put "$bucket/foreveranvil/latest.json" --file "$work/latest.json" \
-    --content-type application/json --cache-control "max-age=60" >/dev/null
-echo "Updated $host/foreveranvil/latest.json for 1.8.0 installs"
 
