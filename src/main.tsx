@@ -588,19 +588,22 @@ function App() {
       const data = await run("scan");
       if (!data?.path) return;
       if (pruneDays) await run("prune", pruneDays);
-      if (autoCheck && data.addons.length) {
-        const last = saved();
-        // Update re-verifies each release, so slightly old results are safe.
-        if (last && Date.now() - last.at < FRESH) {
-          verified(last.check);
-          say(
-            "Checked " +
-              ago(last.at) +
-              ": " +
-              summarize(applyHolds(last.check, holds)),
-          );
-        } else run("check", official ? "official" : "public");
+      if (!data.addons.length) return;
+      // The last check's results come back on every start. Update
+      // re-verifies each release, so older results are safe to show.
+      const last = saved();
+      if (last) {
+        verified(last.check);
+        say(
+          "Checked " +
+            ago(last.at) +
+            ": " +
+            summarize(applyHolds(last.check, holds)),
+        );
       }
+      // A fresh check only if asked for, and the last one isn't recent.
+      if (autoCheck && !(last && Date.now() - last.at < FRESH))
+        run("check", official ? "official" : "public");
     })();
   }, []);
   // Keep the saved results in step as updates, uninstalls and links change

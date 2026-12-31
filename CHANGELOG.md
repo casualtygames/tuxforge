@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+- Fixed: after reopening ForeverForge, My addons said "Checked 33 min ago" but listed every addon as Not checked when "Check for updates when ForeverForge opens" was off. The last check's results now come back every time.
+
 ## 1.7.1
 
 - Fixed: backup sizes over a gigabyte showed as "1.1BB". Sizes now read like 3.2 MB or 1.1 GB.
