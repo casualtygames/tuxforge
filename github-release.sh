@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes a release on GitHub (thomasdye/tuxforge) for an existing
+# Publishes a release on GitHub (casualtygames/tuxforge) for an existing
 # tag, with its notes and files. release.sh runs it for each release.
 #
 #   bash github-release.sh VERSION NOTES [FILE...]
@@ -19,7 +19,7 @@ shift 2
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "bad version $version"
 [[ -r $notes ]] || die "can't read $notes"
 for f in "$@"; do [[ -r $f ]] || die "can't read $f"; done
-repo=thomasdye/tuxforge
+repo=casualtygames/tuxforge
 api=https://api.github.com/repos/$repo
 token=${GITHUB_TOKEN:-$(secret-tool lookup service github.com purpose tuxforge-release 2>/dev/null || true)}
 [[ -n $token ]] || die "no GitHub token (set GITHUB_TOKEN or store one with secret-tool)"

@@ -4,7 +4,7 @@ The details behind each feature, for the curious and for development. For an ove
 
 ## Requirements
 
-Download `TuxForge-<version>-x86_64.AppImage` from [the releases page](https://github.com/thomasdye/tuxforge/releases), then open it with Gear Lever, or make it executable and run it. FUSE is needed to run AppImages. The AppImage bundles GTK and WebKitGTK. Only the optional official API mode needs secret-tool and a working Secret Service provider.
+Download `TuxForge-<version>-x86_64.AppImage` from [the releases page](https://github.com/casualtygames/tuxforge/releases), then open it with Gear Lever, or make it executable and run it. FUSE is needed to run AppImages. The AppImage bundles GTK and WebKitGTK. Only the optional official API mode needs secret-tool and a working Secret Service provider.
 
 ## First use
 
@@ -107,7 +107,7 @@ Write player-facing notes under `## Unreleased` in `CHANGELOG.md` as you go. To 
 
 - The signing key at `~/.config/tuxforge-release/signing.pem`. Keep a backup somewhere safe. Without it, installed copies will refuse every future release until the public key in the app is changed and installed by hand.
 - A Codeberg access token with `write:repository`, either in `CODEBERG_TOKEN` or stored with `secret-tool store --label="TuxForge releases" service codeberg.org purpose tuxforge-release`.
-- A GitHub fine-grained token for `thomasdye/tuxforge` with Contents read and write, either in `GITHUB_TOKEN` or stored with `secret-tool store --label="TuxForge GitHub releases" service github.com purpose tuxforge-release`.
+- A GitHub fine-grained token for `casualtygames/tuxforge` with Contents read and write, either in `GITHUB_TOKEN` or stored with `secret-tool store --label="TuxForge GitHub releases" service github.com purpose tuxforge-release`.
 
 After publishing on Codeberg, `release.sh` does four more things. A failure in any of them leaves the release as it is and says what to rerun.
 
