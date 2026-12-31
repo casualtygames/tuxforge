@@ -71,3 +71,9 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 
 - [How it works](docs/DETAILS.md): update sources, safety checks, talents, the in-game addon, development and releases.
 - [What's new](CHANGELOG.md)
+
+## License
+
+ForeverForge is free software under the [GNU General Public License v3.0 or later](LICENSE): you can use, study, change and share it, and versions you share must stay under the same license.
+
+The ForeverForge name and logo aren't covered by the license. If you share a changed version, give it another name and logo. ForeverForge is a fan-made tool and isn't affiliated with or endorsed by Blizzard Entertainment or WoW Forever. Game data and icons are read from your own game and belong to their owners.
