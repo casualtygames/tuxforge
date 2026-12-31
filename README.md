@@ -21,13 +21,35 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 - **Share your setup.** Export your addon list and install it all on another PC.
 - **Updates itself.** New versions of ForeverForge install from inside the app.
 
+## Screenshots
+
+### My addons
+
 ![My addons: every addon checked and up to date](docs/screenshots/my-addons.png)
 
-![Planning a build on Forever's talent trees](docs/screenshots/talents.jpg)
+### Discover
 
 ![Discover: the most popular Forever addons, ready to review and install](docs/screenshots/discover.png)
 
+### Talents
+
+![Talents: planning a build on Forever's talent trees, followed in game by your character](docs/screenshots/talents.png)
+
+### Characters
+
+![Characters: gold, location, time played and professions for every character](docs/screenshots/characters.png)
+
+### Sessions
+
+![Sessions: a recap of each play session with XP, gold, loot and quests](docs/screenshots/sessions.png)
+
+### Backups
+
 ![Backups: undo any update, and save your UI settings](docs/screenshots/backups.png)
+
+### Settings
+
+![Settings: game folder, tray and startup options](docs/screenshots/settings.png)
 
 ![ForeverForge offering its own update in Settings](docs/screenshots/app-update.png)
 
