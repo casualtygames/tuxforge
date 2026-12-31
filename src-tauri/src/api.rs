@@ -407,7 +407,20 @@ impl Provider {
             .build()?;
         Ok(Self::Public(client))
     }
+    /// The release an addon would update to, with its changelog: the one
+    /// in the release itself, else the notes posted on CurseForge.
     fn candidate(&self, a: &Addon, dest: &Path, channel: Channel) -> Result<Value> {
+        let mut result = self.release(a, dest, channel)?;
+        if result["newer"] == true && result["changelog"].is_null() {
+            if let (Some(id), Some(file)) = (a.project, result["file"].as_u64()) {
+                if let Some(notes) = posted_changelog(id, file) {
+                    result["changelog"] = json!(notes);
+                }
+            }
+        }
+        Ok(result)
+    }
+    fn release(&self, a: &Addon, dest: &Path, channel: Channel) -> Result<Value> {
         let client = match self {
             Self::Official(api) => return api.candidate(a, dest, channel),
             Self::Public(c) => c,
@@ -449,6 +462,82 @@ impl Provider {
         result["channel"] = json!(channel.name());
         Ok(result)
     }
+}
+/// The changelog posted with a release on CurseForge, as plain text.
+/// Nothing when there's none or it can't be fetched: it's only extra.
+fn posted_changelog(id: u64, file: u64) -> Option<String> {
+    let client = Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .ok()?;
+    let response = client
+        .get(format!("https://www.curseforge.com/api/v1/mods/{id}/files/{file}/change-log"))
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let data: Value = serde_json::from_reader(response.take(1 << 20)).ok()?;
+    let text = html_text(data["changelogBody"].as_str()?);
+    (!text.is_empty()).then_some(text)
+}
+
+/// Readable text from a changelog's HTML: one line per paragraph, heading
+/// or list item, list items marked with "- ", at most about 6,000
+/// characters.
+pub(super) fn html_text(html: &str) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    // Line breaks in the source are only spaces in HTML.
+    let text = |t: &str| t.replace(['\n', '\r'], " ");
+    while let Some(start) = rest.find('<') {
+        out.push_str(&text(&rest[..start]));
+        let Some(end) = rest[start..].find('>') else {
+            rest = "";
+            break;
+        };
+        let tag = rest[start + 1..start + end].trim().to_ascii_lowercase();
+        let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        match name.as_str() {
+            "li" => {
+                if !tag.starts_with('/') {
+                    out.push_str("\n- ")
+                }
+            }
+            "br" | "p" | "div" | "ul" | "ol" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => out.push('\n'),
+            _ => {}
+        }
+        rest = &rest[start + end + 1..];
+    }
+    out.push_str(&text(rest));
+    let out = out
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&amp;", "&");
+    let mut lines: Vec<&str> = vec![];
+    for line in out.lines().map(str::trim) {
+        // No more than one blank line in a row, none at the ends.
+        if !line.is_empty() || lines.last().is_some_and(|l| !l.is_empty()) {
+            lines.push(line);
+        }
+    }
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    let text = lines.join("\n");
+    match text.char_indices().nth(6000) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text,
+    }
+}
+#[test]
+fn changelog_html_to_text() {
+    let html = "<h1>Details!</h1>\n<h2><a href=\"x\">v2</a> (2026-12-30)</h2>\n<ul>\n<li>Fixed &amp; improved</li>\n<li>New <code>/details</code></li>\n</ul>\n<p></p>";
+    assert_eq!(html_text(html), "Details!\n\nv2 (2026-12-30)\n\n- Fixed & improved\n- New /details");
 }
 /// Turns a name, slug or CurseForge project URL into a likely CurseForge slug.
 fn slug_of(query: &str) -> Option<String> {
@@ -580,7 +669,14 @@ pub fn update(base: &Path, selection: BTreeMap<String, Value>) -> Result<()> {
             a.project.is_some_and(|id| channel_of(base, id) == channel),
             "Release channel changed. Check again."
         );
-        let result = api.candidate(&a, tmp.path(), channel)?;
+        let result = api.release(&a, tmp.path(), channel)?;
+        // The check may have added notes posted on CurseForge.
+        let mut expected = expected;
+        if result["changelog"].is_null() {
+            if let Some(m) = expected.as_object_mut() {
+                m.remove("changelog");
+            }
+        }
         ensure!(
             result == expected && result["newer"] == true,
             "Release changed. Check again."

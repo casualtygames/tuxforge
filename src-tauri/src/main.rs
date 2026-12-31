@@ -18,6 +18,8 @@ mod health;
 mod icons;
 mod ingame;
 mod launch;
+mod notify;
+mod progress;
 mod legacy;
 mod local;
 mod savedvars;
@@ -177,6 +179,13 @@ fn run(
         "icons" => return icons::icons(&base, &args),
         "ingame_items" => return ingame::items(&base),
         "ingame_sessions" => return ingame::sessions(&base),
+        "ingame_levelups" => return ingame::level_ups(&base),
+        "settings_auto" => {
+            // An automatic settings backup, when the newest is old enough.
+            let days = args["days"].as_u64().context("Missing backup interval")?;
+            let keep = args["keep"].as_u64().unwrap_or(10) as usize;
+            return Ok(json!({"created": wtf::auto(&base, days, keep)?}));
+        }
         "play" => return launch::play(&base),
         "health_fix" => health::fix(&base, args.as_str().context("Missing folder")?)?,
         "export" => return addonlist::export(&base),
@@ -259,6 +268,18 @@ async fn execute(
             Some(on) => tray::set(&app, on).map_err(|e| format!("{e:#}")),
             None => Ok(tray::get()),
         };
+    }
+    if action == "notify" {
+        // A desktop notification; clicking it shows the window.
+        let title = args["title"].as_str().unwrap_or("TuxForge");
+        let body = args["body"].as_str().unwrap_or("");
+        return notify::send(&app, title, body).map(|_| Value::Null).map_err(|e| format!("{e:#}"));
+    }
+    if action == "wow_running" {
+        return Ok(json!(launch::wow_running()));
+    }
+    if let Ok(dir) = app.path().app_data_dir() {
+        progress::set_dir(dir);
     }
     if action == "restart" {
         // Starts the binary now on disk, such as one selfupdate installed.

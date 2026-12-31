@@ -6,6 +6,15 @@ developers.
 
 ## Unreleased
 
+- **New Progress page.** See how your characters grow over time: level by time played, gold over time and XP per hour for each session, with a leveling timeline of when you reached each level and how long it took. It estimates how long until your next level and until max level at your recent pace.
+- **Your week at a glance.** Progress opens with this week across all your characters (time played, levels, gold and sessions, compared with last week), your best session, and how each character did.
+- **Your full history is kept.** The in-game addon only remembers your latest 200 sessions; TuxForge now keeps every one, so Sessions and Progress go back as far as you've played with it. From this version the addon also notes the moment of each level-up and your time played, so leveling times are exact.
+- **Check for updates every few hours.** Settings → Updates and backups can now check every 3, 6 or 12 hours while TuxForge runs, also from the tray, and a desktop notification tells you when updates are ready. Click it to open TuxForge.
+- **Install updates automatically**, if you like: when it's on, a scheduled check installs the updates it finds, as long as WoW isn't running. Every addon is backed up first, as always, and pinned or skipped updates are left alone.
+- **See what changed before you update.** When an addon release doesn't include its own changelog, TuxForge now shows the notes the author posted on CurseForge.
+- **Automatic settings backups.** Back up your UI layouts, keybindings and addon settings every day or every week. The latest 10 automatic backups are kept; ones you make yourself are never deleted automatically.
+- Dropdown menus no longer show an empty row, and match the rest of the app.
+
 ## 1.8.1
 
 - **ForeverAnvil is now TuxForge.** Sorry for the second rename in a day: Forever Anvil turned out to be a popular WoW Forever addon too, and it even uses the same addon folder. TuxForge is a name nobody else uses here. As before, everything carries over by itself the first time TuxForge opens: settings, saved builds, backups, API key, addon links, characters and session history.

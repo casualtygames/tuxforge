@@ -60,6 +60,16 @@ fn signed_in(p: &Prefix, since: std::time::SystemTime) -> bool {
         text.contains("IPC ShMem mode=server") && text.contains(&format!("Binding account info to available unbound entity. productCode=WoW_{UID}"))
     })
 }
+/// Whether World of Warcraft itself is running, from the process list.
+/// Only process names are read; the game is never touched.
+pub fn wow_running() -> bool {
+    pids().iter().any(|pid| {
+        args_of(pid).first().is_some_and(|a| {
+            let exe = a.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+            exe == "wow.exe" || exe == "wowclassic.exe"
+        })
+    })
+}
 fn args_of(pid: &str) -> Vec<String> {
     fs::read(format!("/proc/{pid}/cmdline"))
         .map(|b| {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { RefreshCw, Moon, Search, Package } from "lucide-react";
+import { Select } from "./Select";
 
 /** What the in-game addon saves for each character when they log out. */
 export type Alt = {
@@ -24,6 +25,8 @@ export type Alt = {
   /** Seconds played in total and at this level. */
   played?: number;
   playedLevel?: number;
+  /** The game's level cap. */
+  maxLevel?: number;
   /** What the character carries, by item ID. The bank is as it was the
    * last time they opened it. */
   bags?: Record<string, Item>;
@@ -451,20 +454,15 @@ export function Characters({ enabled }: { enabled: boolean }) {
           The TuxForge addon records each character when you log out or /reload.
         </p>
         <div className="flex items-center gap-2">
-          <select
-            aria-label="Sort characters"
+          <Select
+            label="Sort characters"
             value={sort}
-            onChange={(e) => {
-              setSort(e.target.value);
-              localStorage.setItem("altsort", e.target.value);
+            options={sorts.map(([id, label]) => [id, label])}
+            onChange={(v) => {
+              setSort(v);
+              localStorage.setItem("altsort", v);
             }}
-          >
-            {sorts.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
+          />
           <button onClick={load}>
             <RefreshCw />
             Refresh

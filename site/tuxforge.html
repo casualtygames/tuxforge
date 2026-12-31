@@ -88,14 +88,15 @@
       <section id="features">
         <h2>Everything for WoW Forever on Linux</h2>
         <div class="grid">
-          <article><h3>Keep addons up to date</h3><p>Check every addon in one click and update them all at once. Every update is backed up first, so you can undo it.</p></article>
+          <article><h3>Keep addons up to date</h3><p>Check every addon in one click, or every few hours with a notification, and see what changed first. Every update is backed up, so you can undo it.</p></article>
           <article><h3>Find new addons</h3><p>Search Forever addons, see what's inside before installing, and install with one click. Missing dependencies are found for you.</p></article>
           <article><h3>Plan talents</h3><p>Build on the real Forever talent trees, read from your own game, with icons and full tooltips. Import builds from Talents Forever, ForeverTalent or Icy Veins.</p></article>
           <article><h3>Follow your build in game</h3><p>An optional small addon shows your next talent while you level and marks it in the talent window. It never picks talents for you.</p></article>
           <article><h3>See all your characters</h3><p>Level, gold, rested XP, stats, professions and time played, plus bags, bank and gear, with a search across every character.</p></article>
           <article><h3>Session recaps</h3><p>After each session: XP from quests and kills, XP per hour, where your gold came from and went, gear changes, dungeon runs, loot and quests.</p></article>
+          <article><h3>Track your progress</h3><p>Charts of level, gold and XP per hour over time, a leveling timeline, how long until the next level and max level, and a weekly summary.</p></article>
           <article><h3>Spot broken addons</h3><p>A health check finds addons WoW won't load, like folders unpacked one level too deep, and fixes them in one click.</p></article>
-          <article><h3>Back up your settings</h3><p>Save and restore UI layouts, keybindings and addon settings. Export your addon list and install it all on another PC.</p></article>
+          <article><h3>Back up your settings</h3><p>Save and restore UI layouts, keybindings and addon settings, by hand or every day or week. Export your addon list for another PC.</p></article>
           <article><h3>Play and update</h3><p>Open Battle.net on WoW Forever straight from the app. New versions of TuxForge install from inside the app.</p></article>
         </div>
       </section>
@@ -109,6 +110,7 @@
             <button role="tab" aria-selected="false" data-shot="talents">Talents</button>
             <button role="tab" aria-selected="false" data-shot="characters">Characters</button>
             <button role="tab" aria-selected="false" data-shot="sessions">Sessions</button>
+            <button role="tab" aria-selected="false" data-shot="progress">Progress</button>
             <button role="tab" aria-selected="false" data-shot="backups">Backups</button>
             <button role="tab" aria-selected="false" data-shot="settings">Settings</button>
           </div>
@@ -162,8 +164,9 @@
         talents: "Plan a build on Forever's talent trees, and choose which build each spec follows in game.",
         characters: "Gold, location, time played and professions for every character.",
         sessions: "A recap of each play session: XP, gold, loot, quests and more.",
+        progress: "Level, gold and XP per hour over time, time to the next level, and your week across all characters.",
         backups: "Every update is backed up. Restore any of them in one click.",
-        settings: "Game folder, tray and startup options.",
+        settings: "Game folder, tray, and scheduled update checks and backups.",
       };
       const tabs = [...document.querySelectorAll("[data-shot]")];
       const img = document.getElementById("shot");

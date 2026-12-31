@@ -12,9 +12,10 @@ import {
   type Item,
   type Tip,
 } from "./Characters";
+import { Select } from "./Select";
 
 /** One play session, as the in-game addon recorded it. */
-type Session = {
+export type Session = {
   key?: string;
   name?: string;
   realm?: string;
@@ -51,6 +52,9 @@ type Session = {
   gearStart?: Record<string, Gear | false>;
   gearNow?: Record<string, Gear | false>;
   runs?: Record<string, Run>;
+  /** Gold at the end, and seconds played at the start (from 1.9.0). */
+  money?: number;
+  playedStart?: number;
   /** The character's latest session, which the next login finishes. */
   latest?: boolean;
 };
@@ -151,7 +155,7 @@ function when(s: Session) {
   return `${day}, ${time(start)}–${time(end)}`;
 }
 
-function length(s: Session) {
+export function length(s: Session) {
   return Math.max(0, (s.last ?? s.start) - s.start);
 }
 
@@ -550,21 +554,21 @@ export function Sessions({ enabled }: { enabled: boolean }) {
         </p>
         <div className="flex items-center gap-2">
           {characters.length > 1 && (
-            <select
-              aria-label="Character"
+            <Select
+              label="Character"
               value={who}
-              onChange={(e) => {
-                setWho(e.target.value);
+              options={[
+                ["", "All characters"],
+                ...characters.map((c): [string, string] => [
+                  c.key!,
+                  c.name ?? c.key!,
+                ]),
+              ]}
+              onChange={(v) => {
+                setWho(v);
                 setShown(SHOWN);
               }}
-            >
-              <option value="">All characters</option>
-              {characters.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.name ?? c.key}
-                </option>
-              ))}
-            </select>
+            />
           )}
           <button onClick={load}>
             <RefreshCw />

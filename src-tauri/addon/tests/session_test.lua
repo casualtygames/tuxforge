@@ -137,3 +137,18 @@ NOW = NOW + 3600
 fire("PLAYER_ENTERING_WORLD", true, false)
 assert(#TuxForgeDB.sessions == 1, "empty login kept")
 io.write("empty login skipped: history ", #TuxForgeDB.sessions, "\n")
+-- Level-ups are kept for good, with the time played when known.
+local ups = TuxForgeDB.levelUps["Thrall-Forever"]
+assert(ups[21] and ups[21].time == 1000000 and ups[21].played == nil, "first level-up")
+assert(TuxForgeDB.sessions[1].money == MONEY, "session gold at the end")
+-- /played answers 10 seconds into this session: it began at 7200 played.
+NOW = NOW + 10
+fire("TIME_PLAYED_MSG", 7210, 600)
+assert(cur().playedStart == 7200, "played at session start " .. tostring(cur().playedStart))
+NOW = NOW + 90
+LEVEL = 22; fire("PLAYER_LEVEL_UP", 22)
+assert(ups[22].played == 7300 and ups[22].time == NOW, "level-up played " .. tostring(ups[22].played))
+-- The same level again (a second event) keeps the first record.
+NOW = NOW + 5; fire("PLAYER_LEVEL_UP", 22)
+assert(ups[22].played == 7300, "level-up overwritten")
+io.write("level-ups: 21 at ", ups[21].time, ", 22 after ", ups[22].played, "s played\n")

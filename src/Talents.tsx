@@ -20,6 +20,7 @@ import {
   pointSplit,
   type Prereq,
 } from "./buildImport";
+import { Select } from "./Select";
 
 type Talent = {
   id: number;
@@ -583,21 +584,19 @@ export function Talents({ enabled }: { enabled: boolean }) {
         />
       )}
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <select
-          aria-label="Build"
+        <Select
+          label="Build"
           value={build?.id ?? ""}
-          onChange={(e) => {
-            chooseBuild(e.target.value);
-            localStorage.setItem("talentbuild", e.target.value);
+          options={
+            mine.length
+              ? mine.map((b): [string, string] => [b.id, b.name])
+              : [["", "No builds yet"]]
+          }
+          onChange={(v) => {
+            chooseBuild(v);
+            localStorage.setItem("talentbuild", v);
           }}
-        >
-          {!mine.length && <option value="">No builds yet</option>}
-          {mine.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
+        />
         {build && (
           <label>
             <input
@@ -1245,17 +1244,15 @@ function InGame(props: {
         {SPECS.map((spec) => (
           <label key={spec} className="flex items-center gap-2 text-sm">
             {className} {SPEC_NAMES[spec]} talents follow
-            <select
+            <Select
+              label={`${className} ${SPEC_NAMES[spec]} talents follow`}
               value={classBuild(picks, builds, cls, spec)?.id ?? ""}
-              onChange={(e) => props.onPickClass(cls, spec, e.target.value)}
-            >
-              {spec === 2 && <option value="">No build</option>}
-              {own.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+              options={[
+                ...(spec === 2 ? [["", "No build"] as [string, string]] : []),
+                ...own.map((b): [string, string] => [b.id, b.name]),
+              ]}
+              onChange={(v) => props.onPickClass(cls, spec, v)}
+            />
           </label>
         ))}
         {!own.length && (
@@ -1321,20 +1318,15 @@ function InGame(props: {
                   if (!others.length)
                     return <span className="text-sm">{same}</span>;
                   return (
-                    <select
-                      aria-label={"Build for " + (ch.name ?? ch.key)}
+                    <Select
+                      label={"Build for " + (ch.name ?? ch.key)}
                       value={pinned ?? ""}
-                      onChange={(e) =>
-                        props.onPickCharacter(ch.key, spec, e.target.value)
-                      }
-                    >
-                      <option value="">{same}</option>
-                      {others.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        ["", same],
+                        ...others.map((o): [string, string] => [o.id, o.name]),
+                      ]}
+                      onChange={(v) => props.onPickCharacter(ch.key, spec, v)}
+                    />
                   );
                 })()}
                 {p && (

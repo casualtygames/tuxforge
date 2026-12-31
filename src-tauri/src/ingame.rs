@@ -306,7 +306,26 @@ pub fn characters(base: &Path) -> Result<Value> {
 /// addon keeps, and each character's latest, which it finishes at the next
 /// login.
 pub fn sessions(base: &Path) -> Result<Value> {
-    Ok(json!(collect_sessions(saved(base)?)))
+    Ok(json!(progress::with_history(collect_sessions(saved(base)?))))
+}
+
+/// When each character reached each level, and after how long played:
+/// `{ "Name-Realm": { "<level>": { time, played } } }`, from every account.
+pub fn level_ups(base: &Path) -> Result<Value> {
+    let mut out = serde_json::Map::new();
+    for db in saved(base)? {
+        let Value::Object(chars) = &db["levelUps"] else { continue };
+        for (key, levels) in chars {
+            let Value::Object(levels) = levels else { continue };
+            let mine = out.entry(key.clone()).or_insert_with(|| json!({}));
+            for (level, at) in levels {
+                if at["time"].is_number() {
+                    mine[level] = at.clone();
+                }
+            }
+        }
+    }
+    Ok(Value::Object(out))
 }
 
 fn collect_sessions(dbs: Vec<Value>) -> Vec<Value> {

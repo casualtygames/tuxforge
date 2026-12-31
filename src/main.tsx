@@ -4,9 +4,10 @@ import { AddonListTools, type Missing } from "./AddonList";
 import { Talents } from "./Talents";
 import { Characters } from "./Characters";
 import { Sessions } from "./Sessions";
+import { Progress } from "./Progress";
 import { AskHost, Dialog, ask } from "./Ask";
 import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import {
@@ -32,11 +33,13 @@ import {
   SkipForward,
   Sparkles,
   CalendarClock,
+  TrendingUp,
   Users,
   Play,
   Stethoscope,
 } from "lucide-react";
 import "./style.css";
+import { Select } from "./Select";
 type Addon = {
   name: string;
   version: string;
@@ -117,7 +120,7 @@ type Library = {
   path: string;
   addons: Addon[];
   history: Backup[];
-  settings?: { id: string; size: number }[];
+  settings?: { id: string; size: number; auto?: boolean }[];
   folders?: string[];
   channels?: Record<string, string>;
   game?: Game;
@@ -262,6 +265,7 @@ const pages = [
   "Talents",
   "Characters",
   "Sessions",
+  "Progress",
 ];
 const icons = [
   Boxes,
@@ -271,9 +275,10 @@ const icons = [
   Sparkles,
   Users,
   CalendarClock,
+  TrendingUp,
 ];
 // Sidebar order; page numbers stay stable.
-const sidebar = [0, 1, 4, 5, 6, 2, 3];
+const sidebar = [0, 1, 4, 5, 6, 7, 2, 3];
 function App() {
   const [projects, list] = useState<Project[]>([]),
     [plan, review] = useState<Plan>();
@@ -281,8 +286,18 @@ function App() {
     [official, chooseOfficial] = useState(
       localStorage.getItem("provider") === "official",
     ),
-    [autoCheck, chooseAutoCheck] = useState(
-      localStorage.getItem("autocheck") === "1",
+    // When to check for addon updates on its own: never, when TuxForge
+    // opens, or every few hours while it runs (also in the tray).
+    [checkEvery, chooseCheckEvery] = useState(
+      localStorage.getItem("checkevery") ??
+        (localStorage.getItem("autocheck") === "1" ? "open" : "off"),
+    ),
+    [autoInstall, chooseAutoInstall] = useState(
+      localStorage.getItem("autoinstall") === "1",
+    ),
+    // Days between automatic settings backups; 0 for none.
+    [settingsEvery, chooseSettingsEvery] = useState(
+      Number(localStorage.getItem("settingsauto")) || 0,
     ),
     // 0 means never delete backups automatically.
     [pruneDays, choosePruneDays] = useState(
@@ -456,7 +471,7 @@ function App() {
         const at = Date.now();
         localStorage.setItem("lastcheck", JSON.stringify({ at, check: data }));
         stamp(at);
-        return;
+        return data as Check;
       }
       if (action === "key") {
         secret("");
@@ -602,9 +617,102 @@ function App() {
         );
       }
       // A fresh check only if asked for, and the last one isn't recent.
-      if (autoCheck && !(last && Date.now() - last.at < FRESH))
-        run("check", official ? "official" : "public");
+      if (checkDue(last)) await backgroundCheck();
     })();
+  }, []);
+  /** Whether an automatic check is due, after the last one. */
+  function checkDue(last = saved()) {
+    if (checkEvery === "off") return false;
+    const every =
+      checkEvery === "open" ? FRESH : Number(checkEvery) * 3600 * 1000;
+    return !(last && Date.now() - last.at < every);
+  }
+  /**
+   * A check TuxForge starts on its own. With updates found, it installs
+   * them when that's turned on and WoW isn't running (each is backed up, as
+   * always), or says so in a desktop notification when TuxForge isn't in
+   * front, once per release.
+   */
+  async function backgroundCheck() {
+    const data = await run("check", official ? "official" : "public");
+    if (!data?.results) return;
+    const held = applyHolds(data, loadHolds());
+    const ready = Object.keys(held.results).filter(
+      (n) => held.results[n].newer,
+    );
+    const top = ready.filter(
+      (n) => !ready.some((o) => o !== n && held.results[o].folders.includes(n)),
+    );
+    if (!top.length) return;
+    const list = names(top);
+    if (autoInstall && !(await quiet<boolean>("wow_running"))) {
+      const done = await run(
+        "update",
+        Object.fromEntries(top.map((n) => [n, held.results[n]])),
+      );
+      if (!done) return;
+      const results = { ...data.results };
+      for (const n of top) results[n] = { ...results[n], newer: false };
+      verified({ ...data, results });
+      say(`Updated ${list} automatically. The old versions are in Backups.`);
+      notify(
+        top.length === 1 ? `Updated ${top[0]}` : `Updated ${top.length} addons`,
+        top.length === 1 ? "The old version is in Backups." : list,
+      );
+      return;
+    }
+    let told: Record<string, number> = {};
+    try {
+      told = JSON.parse(localStorage.getItem("notified") ?? "{}") ?? {};
+    } catch {}
+    const fresh = top.filter((n) => told[n] !== held.results[n].file);
+    localStorage.setItem(
+      "notified",
+      JSON.stringify(
+        Object.fromEntries(top.map((n) => [n, held.results[n].file])),
+      ),
+    );
+    if (fresh.length && !document.hasFocus())
+      notify(
+        top.length === 1
+          ? `An update for ${top[0]}`
+          : `${top.length} addon updates`,
+        top.length === 1 ? "Open TuxForge to update it." : list,
+      );
+  }
+  /** A backend action that changes nothing on screen. */
+  function quiet<T>(action: string, args: unknown = null) {
+    return invoke<T>("execute", { action, args, progress: new Channel() });
+  }
+  function notify(title: string, body: string) {
+    quiet("notify", { title, body }).catch(() => {});
+  }
+  /** An automatic settings backup when one is due. */
+  async function autoSettings() {
+    if (!settingsEvery || !library.path) return;
+    const r = await quiet<{ created?: string }>("settings_auto", {
+      days: settingsEvery,
+      keep: 10,
+    }).catch(() => undefined);
+    if (r?.created) set(await quiet("scan"));
+  }
+  // Every few minutes while TuxForge runs, hidden in the tray too: the
+  // scheduled update check and settings backup, when they're due and
+  // nothing else is going on.
+  const tick = useRef<() => void>(undefined);
+  tick.current = () => {
+    if (busy || !library.path) return;
+    autoSettings();
+    if (checkEvery !== "off" && checkEvery !== "open" && checkDue())
+      backgroundCheck();
+  };
+  useEffect(() => {
+    const t = setTimeout(() => tick.current?.(), 20 * 1000);
+    const i = setInterval(() => tick.current?.(), 5 * 60 * 1000);
+    return () => {
+      clearTimeout(t);
+      clearInterval(i);
+    };
   }, []);
   // Keep the saved results in step as updates, uninstalls and links change
   // them, without moving the time of the check itself.
@@ -911,16 +1019,18 @@ function App() {
               })}
               <label className="ml-auto flex items-center gap-2">
                 <small>Sort</small>
-                <select
+                <Select
+                  label="Sort"
                   value={order}
-                  onChange={(e) => {
-                    sortBy(e.target.value);
-                    localStorage.setItem("sort", e.target.value);
+                  options={[
+                    ["name", "Name"],
+                    ["recent", "Recently updated"],
+                  ]}
+                  onChange={(v) => {
+                    sortBy(v);
+                    localStorage.setItem("sort", v);
                   }}
-                >
-                  <option value="name">Name</option>
-                  <option value="recent">Recently installed or updated</option>
-                </select>
+                />
               </label>
             </div>
             <section className="panel overflow-hidden">
@@ -1115,22 +1225,15 @@ function App() {
                             {a.project && (
                               <label>
                                 <small>Releases</small>
-                                <select
-                                  aria-label={"Release channel for " + n}
+                                <Select
+                                  label={"Release channel for " + n}
                                   disabled={!!busy}
                                   value={
                                     library.channels?.[a.project] ?? "stable"
                                   }
-                                  onChange={(e) =>
-                                    setChannel(a.project!, e.target.value)
-                                  }
-                                >
-                                  {CHANNELS.map(([v, label]) => (
-                                    <option key={v} value={v}>
-                                      {label}
-                                    </option>
-                                  ))}
-                                </select>
+                                  options={CHANNELS}
+                                  onChange={(v) => setChannel(a.project!, v)}
+                                />
                               </label>
                             )}
                             {a.project && (
@@ -1213,6 +1316,7 @@ function App() {
         {page === 4 && <Talents enabled={!!library.path} />}
         {page === 5 && <Characters enabled={!!library.path} />}
         {page === 6 && <Sessions enabled={!!library.path} />}
+        {page === 7 && <Progress enabled={!!library.path} />}
         {page === 1 && (
           <Discover
             projects={projects}
@@ -1319,6 +1423,7 @@ function App() {
                   {new Date(+b.id).toLocaleString()}
                   <span className="ml-3 text-sm text-zinc-400">
                     {bytes.format(b.size)}
+                    {b.auto ? " · automatic" : ""}
                   </span>
                 </div>
                 <div className="flex gap-2 shrink-0">
@@ -1456,45 +1561,97 @@ function App() {
               </p>
             </section>
             <section className="panel p-6 mb-5">
-              <h2>Startup</h2>
-              <label className="flex items-center gap-3 mt-3 cursor-pointer">
+              <h2>Updates and backups</h2>
+              <div className="flex items-center gap-3 mt-3">
+                <span>Check for addon updates</span>
+                <Select
+                  label="Check for addon updates"
+                  value={checkEvery}
+                  options={[
+                    ["off", "Only when I ask"],
+                    ["open", "When TuxForge opens"],
+                    ...[3, 6, 12].map((h): [number, string] => [
+                      h,
+                      `Every ${h} hours`,
+                    ]),
+                  ]}
+                  onChange={(v) => {
+                    localStorage.setItem("checkevery", v);
+                    chooseCheckEvery(v);
+                  }}
+                />
+              </div>
+              <p className="mt-2">
+                {checkEvery === "off"
+                  ? "Use Check for updates on My addons."
+                  : checkEvery === "open"
+                    ? "Skipped if the last check was under 30 minutes ago; its results are shown instead."
+                    : "While TuxForge runs, also from the tray. When it isn't in front, a notification tells you about new updates."}
+              </p>
+              <label
+                className={
+                  "flex items-center gap-3 mt-4 " +
+                  (checkEvery === "off" ? "opacity-50" : "cursor-pointer")
+                }
+              >
                 <input
                   type="checkbox"
                   style={{ width: "auto" }}
-                  checked={autoCheck}
+                  disabled={checkEvery === "off"}
+                  checked={autoInstall && checkEvery !== "off"}
                   onChange={(e) => {
                     localStorage.setItem(
-                      "autocheck",
+                      "autoinstall",
                       e.target.checked ? "1" : "0",
                     );
-                    chooseAutoCheck(e.target.checked);
+                    chooseAutoInstall(e.target.checked);
                   }}
                 />
-                Check for updates when TuxForge opens
+                Install updates automatically when WoW isn't running
               </label>
               <p className="mt-2">
-                Only checks. Nothing is installed until you choose Update.
-                Skipped if the last check was under 30 minutes ago; its results
-                are shown instead.
+                Each addon is backed up first, as always, so you can undo it in
+                Backups. Pinned and skipped updates are left alone. Off, checks
+                only tell you; nothing is installed until you choose Update.
+              </p>
+              <div className="flex items-center gap-3 mt-4">
+                <span>Back up saved settings automatically</span>
+                <Select
+                  label="Back up saved settings automatically"
+                  value={settingsEvery}
+                  options={[
+                    [0, "Never"],
+                    [1, "Every day"],
+                    [7, "Every week"],
+                  ]}
+                  onChange={(v) => {
+                    localStorage.setItem("settingsauto", v);
+                    chooseSettingsEvery(Number(v));
+                  }}
+                />
+              </div>
+              <p className="mt-2">
+                Your UI layouts, keybindings and addon settings, kept in
+                Backups. The latest 10 automatic backups are kept; ones you make
+                yourself are never deleted automatically.
               </p>
               <div className="flex items-center gap-3 mt-4">
                 <span>Delete backups automatically</span>
-                <select
-                  aria-label="Delete backups automatically"
-                  className="bg-zinc-800 p-2 rounded-lg"
+                <Select
+                  label="Delete backups automatically"
                   value={pruneDays}
-                  onChange={(e) => {
-                    localStorage.setItem("prunedays", e.target.value);
-                    choosePruneDays(Number(e.target.value));
+                  options={[
+                    [0, "Never"],
+                    ...[7, 14, 30, 60, 90].map((d): [number, string] => [
+                      d,
+                      `Older than ${d} days`,
+                    ]),
+                  ]}
+                  onChange={(v) => {
+                    localStorage.setItem("prunedays", v);
+                    choosePruneDays(Number(v));
                   }}
-                >
-                  <option value={0}>Never</option>
-                  {[7, 14, 30, 60, 90].map((d) => (
-                    <option key={d} value={d}>
-                      Older than {d} days
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <p className="mt-2">
                 Runs when TuxForge opens. Covers addon and saved-settings
@@ -1507,27 +1664,24 @@ function App() {
                 <Lock />
                 Update source
               </h2>
-              <select
-                aria-label="Update source"
-                className="my-4 bg-zinc-800 p-3 rounded-lg"
+              <Select
+                label="Update source"
+                className="my-4 p-3"
                 value={official ? "official" : "public"}
-                onChange={(e) => {
-                  localStorage.setItem("provider", e.target.value);
-                  chooseOfficial(e.target.value === "official");
+                options={[
+                  ["public", "CFWidget + CurseForge downloads (no key)"],
+                  ["official", "Official CurseForge API (key required)"],
+                ]}
+                onChange={(v) => {
+                  localStorage.setItem("provider", v);
+                  chooseOfficial(v === "official");
                   verified(undefined);
                   // Results from the other source don't carry over.
                   localStorage.removeItem("lastcheck");
                   stamp(undefined);
                   say("");
                 }}
-              >
-                <option value="public">
-                  CFWidget + CurseForge downloads (no key)
-                </option>
-                <option value="official">
-                  Official CurseForge API (key required)
-                </option>
-              </select>
+              />
               <p>
                 Checks download stable archives to verify interface {iface},
                 read from your installed client. When no release targets it yet,

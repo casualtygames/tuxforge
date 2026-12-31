@@ -8,7 +8,7 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 
 ## Features
 
-- **Keep addons up to date.** Check every addon for updates in one click and update them all at once. Every update is backed up, so you can undo it.
+- **Keep addons up to date.** Check every addon for updates in one click and update them all at once, see what changed first, or let TuxForge check every few hours and notify you or install them by itself. Every update is backed up, so you can undo it.
 - **Find new addons.** Search Forever addons, see what's inside before installing, and install with one click. Missing dependencies are found for you.
 - **Plan talents.** Build your talent tree on the real Forever trees, read from your own game, with icons and full tooltips.
 - **Import builds.** Browse popular community builds and leveling orders from Talents Forever, or paste links from Talents Forever, ForeverTalent or Icy Veins.
@@ -16,8 +16,9 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 - **Spot broken addons.** A health check finds addons WoW won't load, like folders unpacked one level too deep, and fixes them in one click.
 - **See all your characters.** Level, gold, rested XP, stats, professions and time played for every character in one place, plus what's in their bags, bank and gear, with a search across all of them.
 - **Session recaps.** After each play session, see what it brought: levels, XP from quests and kills, XP per hour, where your gold came from and went, gear changes, dungeon runs, quests, loot, zones and skill-ups.
+- **Track your progress.** Charts of each character's level, gold and XP per hour over time, a leveling timeline, how long until the next level and max level at your pace, and a summary of your week across all characters.
 - **Play.** Open Battle.net on WoW Forever, ready to play, straight from the app.
-- **Back up your settings.** Save and restore your UI layouts, keybindings and addon settings.
+- **Back up your settings.** Save and restore your UI layouts, keybindings and addon settings, by hand or automatically every day or week.
 - **Share your setup.** Export your addon list and install it all on another PC.
 - **Updates itself.** New versions of TuxForge install from inside the app.
 
@@ -43,13 +44,17 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 
 ![Sessions: a recap of each play session with XP, gold, loot and quests](docs/screenshots/sessions.png)
 
+### Progress
+
+![Progress: a character's level, gold and XP per hour over time, with a summary of the week](docs/screenshots/progress.png)
+
 ### Backups
 
 ![Backups: undo any update, and save your UI settings](docs/screenshots/backups.png)
 
 ### Settings
 
-![Settings: game folder, tray and startup options](docs/screenshots/settings.png)
+![Settings: game folder, tray, and scheduled update checks and backups](docs/screenshots/settings.png)
 
 ![TuxForge offering its own update in Settings](docs/screenshots/app-update.png)
 

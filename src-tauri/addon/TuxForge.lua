@@ -454,7 +454,12 @@ end
 
 -- Time played, asked for once a session without the chat lines /played
 -- prints.
-local playedTotal, playedLevel, quieted
+local playedTotal, playedLevel, playedAt, quieted
+-- Seconds played in all, now: the last /played answer plus the time since.
+local function playedNow()
+  if type(playedTotal) ~= "number" or not playedAt then return nil end
+  return playedTotal + (time() - playedAt)
+end
 local function quietPlayed(on)
   if on and not quieted then
     quieted = {}
@@ -582,6 +587,8 @@ local function scanMoney()
     session.last = time()
   end
   moneyNow = m
+  -- Gold at the end of the session, for the app's gold over time.
+  if session then session.money = m end
 end
 
 -- XP gained, from one reading to the next. A reading lower than the last
@@ -879,7 +886,8 @@ local function saveCharacter(leaving)
     subzone = (try(GetSubZoneText)),
     itemLevel = ilvl,
     professions = professionsNow or old.professions,
-    played = playedTotal or old.played,
+    played = playedNow() or old.played,
+    maxLevel = (try(GetMaxPlayerLevel)) or old.maxLevel,
     playedLevel = playedLevel or old.playedLevel,
     bags = bagItems or old.bags,
     bank = bankItems or old.bank,
@@ -1235,7 +1243,11 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
     return
   end
   if event == "TIME_PLAYED_MSG" then
-    playedTotal, playedLevel = name, extra
+    playedTotal, playedLevel, playedAt = name, extra, time()
+    -- Time played when the session began, for the app's leveling charts.
+    if session and not session.playedStart and type(name) == "number" then
+      session.playedStart = math.max(0, name - (time() - session.start))
+    end
     -- Every chat frame gets this event too; put /played back after them.
     if C_Timer then C_Timer.After(1, function() quietPlayed(false) end) else quietPlayed(false) end
     pcall(saveCharacter)
@@ -1252,6 +1264,17 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
   end
   if event == "PLAYER_LEVEL_UP" and session and type(name) == "number" then
     session.level = math.max(session.level or 0, name)
+  end
+  -- When each level was reached, and after how long played, kept for good
+  -- (sessions are only kept for a while) for the app's leveling timeline.
+  if event == "PLAYER_LEVEL_UP" and type(name) == "number" then
+    local key = characterKey()
+    if key then
+      TuxForgeDB.levelUps = TuxForgeDB.levelUps or {}
+      local mine = TuxForgeDB.levelUps[key] or {}
+      TuxForgeDB.levelUps[key] = mine
+      if not mine[name] then mine[name] = { time = time(), played = playedNow() } end
+    end
   end
   if event == "PLAYER_LEVEL_UP" and C_Timer then
     -- The new level's stats arrive a moment later.

@@ -95,8 +95,48 @@ pub fn create(base: &Path) -> Result<String> {
     let _lock = acquire(base)?;
     create_locked(base)
 }
+/// The ids of the backups made automatically, listed in settings/.auto.
+fn autos(base: &Path) -> Vec<String> {
+    fs::read_to_string(folder(base).join(".auto"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit()))
+        .map(String::from)
+        .collect()
+}
+/// Makes an automatic settings backup when the newest backup, automatic or
+/// not, is at least `days` old, then deletes automatic ones beyond the
+/// newest `keep`. Backups made by hand are never deleted here. Returns the
+/// new backup's id, if one was made.
+pub fn auto(base: &Path, days: u64, keep: usize) -> Result<Option<String>> {
+    ensure!(days > 0 && keep > 0, "Invalid automatic backup settings");
+    if !directory(&wtf(base)?) {
+        return Ok(None);
+    }
+    let _lock = acquire(base)?;
+    let now: u128 = now()?.parse()?;
+    let newest = list(base)?.first().and_then(|v| v["id"].as_str()?.parse::<u128>().ok());
+    if newest.is_some_and(|t| now.saturating_sub(t) < days as u128 * 86_400_000) {
+        return Ok(None);
+    }
+    let id = create_locked(base)?;
+    let mut ids = autos(base);
+    ids.push(id.clone());
+    // Newest first; only ones still there count.
+    ids.sort_by_key(|i| std::cmp::Reverse(i.parse::<u128>().unwrap_or(0)));
+    ids.dedup();
+    ids.retain(|i| folder(base).join(format!("{i}.zip")).is_file());
+    for old in ids.split_off(keep.min(ids.len())) {
+        fs::remove_file(zip_path(base, &old)?)?;
+    }
+    let tmp = tempfile::NamedTempFile::new_in(folder(base))?;
+    fs::write(tmp.path(), ids.join("\n") + "\n")?;
+    tmp.persist(folder(base).join(".auto"))?;
+    Ok(Some(id))
+}
 pub fn list(base: &Path) -> Result<Vec<Value>> {
     let dir = folder(base);
+    let auto = autos(base);
     let mut out = vec![];
     if directory(&dir) {
         for e in dir.read_dir()? {
@@ -105,7 +145,7 @@ pub fn list(base: &Path) -> Result<Vec<Value>> {
             let Some(id) = name.strip_suffix(".zip") else { continue };
             let meta = e.path().symlink_metadata()?;
             if meta.is_file() && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
-                out.push(json!({"id": id, "size": meta.len()}));
+                out.push(json!({"id": id, "size": meta.len(), "auto": auto.iter().any(|a| a == id)}));
             }
         }
     }
@@ -251,6 +291,39 @@ fn prune_keeps_newest() -> Result<()> {
     }
     // Both are older than the cutoff, but the newest stays.
     assert_eq!(prune_locked(&base, 5000)?, 1);
-    assert_eq!(list(&base)?, vec![json!({"id":"2000","size":0})]);
+    assert_eq!(list(&base)?, vec![json!({"id":"2000","size":0,"auto":false})]);
+    Ok(())
+}
+
+#[test]
+fn automatic_backups_keep_the_newest() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let base = t.path().join("_forever_/Interface/AddOns");
+    fs::create_dir_all(&base)?;
+    fs::create_dir_all(t.path().join("_forever_/WTF"))?;
+    fs::write(t.path().join("_forever_/WTF/Config.wtf"), "SET a 1")?;
+    let manual = create(&base)?;
+    // A backup was just made: nothing new yet.
+    assert_eq!(auto(&base, 1, 2)?, None);
+    // Make the existing backups look old, as automatic ones are by age.
+    let dir = folder(&base);
+    let aged = |id: &str, days: u128| -> Result<String> {
+        let old = (id.parse::<u128>()? - days * 86_400_000).to_string();
+        fs::rename(dir.join(format!("{id}.zip")), dir.join(format!("{old}.zip")))?;
+        Ok(old)
+    };
+    let manual = aged(&manual, 30)?;
+    let mut made = vec![];
+    for n in 0..3u128 {
+        let id = auto(&base, 1, 2)?.expect("a backup is due");
+        // Rename it into the past and record that in .auto.
+        let old = aged(&id, 10 - n)?;
+        let listed = fs::read_to_string(dir.join(".auto"))?.replace(&id, &old);
+        fs::write(dir.join(".auto"), listed)?;
+        made.push(old);
+    }
+    let ids: Vec<_> = list(&base)?.iter().map(|v| (v["id"].as_str().unwrap().to_string(), v["auto"] == true)).collect();
+    // The two newest automatic ones and the manual one remain.
+    assert_eq!(ids, [(made[2].clone(), true), (made[1].clone(), true), (manual, false)]);
     Ok(())
 }
