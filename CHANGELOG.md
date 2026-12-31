@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.9.0
+
 - **New Progress page.** See how your characters grow over time: level by time played, gold over time and XP per hour for each session, with a leveling timeline of when you reached each level and how long it took. It estimates how long until your next level and until max level at your recent pace.
 - **Your week at a glance.** Progress opens with this week across all your characters (time played, levels, gold and sessions, compared with last week), your best session, and how each character did.
 - **Your full history is kept.** The in-game addon only remembers your latest 200 sessions; TuxForge now keeps every one, so Sessions and Progress go back as far as you've played with it. From this version the addon also notes the moment of each level-up and your time played, so leveling times are exact.
