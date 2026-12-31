@@ -604,8 +604,16 @@ function App() {
       localStorage.setItem("lastcheck", JSON.stringify({ ...last, check }));
   }, [check]);
   async function install(names: string[]) {
-    const list = names.flatMap((n) => results[n].folders);
-    const yes = await ask({
+    if (
+      await askUpdate(
+        names,
+        names.flatMap((n) => results[n].folders),
+      )
+    )
+      run("update", Object.fromEntries(names.map((n) => [n, results[n]])));
+  }
+  function askUpdate(names: string[], list: string[]) {
+    return ask({
       kind: "update",
       title:
         names.length === 1
@@ -633,8 +641,6 @@ function App() {
         </>
       ),
     });
-    if (yes)
-      run("update", Object.fromEntries(names.map((n) => [n, results[n]])));
   }
   return (
     <div className="flex min-h-screen">
