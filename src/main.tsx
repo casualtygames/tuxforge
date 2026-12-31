@@ -4,6 +4,7 @@ import { AddonListTools, type Missing } from "./AddonList";
 import { Talents } from "./Talents";
 import { Characters } from "./Characters";
 import { Sessions } from "./Sessions";
+import { AskHost, Dialog, ask } from "./Ask";
 import { useAppUpdate, AppUpdateBanner, AppUpdateSettings } from "./AppUpdate";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -71,43 +72,16 @@ function Confirm({
   children: React.ReactNode;
 }) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
-      onClick={onCancel}
+    <Dialog
+      kind={restore ? "restore" : "delete"}
+      title={title}
+      action={action}
+      busy={busy}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
     >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-title"
-        className="panel p-6 w-full max-w-md shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === "Escape" && onCancel()}
-      >
-        <h2 id="confirm-title" className="flex items-center gap-2">
-          {restore ? (
-            <RotateCcw className="text-orange-300" />
-          ) : (
-            <Trash2 className="text-red-400" />
-          )}
-          {title}
-        </h2>
-        {children}
-        <div className="flex justify-end gap-2 mt-5">
-          {/* Cancel takes focus, so Enter never confirms by accident. */}
-          <button autoFocus onClick={onCancel}>
-            Cancel
-          </button>
-          <button
-            className={restore ? "primary" : "danger"}
-            disabled={busy}
-            onClick={onConfirm}
-          >
-            {restore ? <RotateCcw /> : <Trash2 />}
-            {action}
-          </button>
-        </div>
-      </section>
-    </div>
+      {children}
+    </Dialog>
   );
 }
 const bytes = new Intl.NumberFormat("en", {
@@ -629,15 +603,37 @@ function App() {
     if (check && last)
       localStorage.setItem("lastcheck", JSON.stringify({ ...last, check }));
   }, [check]);
-  function install(names: string[]) {
+  async function install(names: string[]) {
     const list = names.flatMap((n) => results[n].folders);
-    if (
-      confirm(
-        "Close World of Warcraft before continuing. Back up and replace " +
-          list.join(", ") +
-          "?",
-      )
-    )
+    const yes = await ask({
+      kind: "update",
+      title:
+        names.length === 1
+          ? `Update ${names[0]}?`
+          : `Update ${names.length} addons?`,
+      action: names.length === 1 ? "Update" : `Update ${names.length}`,
+      body: (
+        <>
+          <p className="mt-3 text-orange-300">
+            Close World of Warcraft first. The game holds addon files open while
+            it runs.
+          </p>
+          <p className="mt-3">
+            {list.length === 1
+              ? "This folder is"
+              : `These ${list.length} folders are`}{" "}
+            backed up, then replaced. You can restore the old version from
+            Backups.
+          </p>
+          <ul className="folder-list">
+            {list.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </>
+      ),
+    });
+    if (yes)
       run("update", Object.fromEntries(names.map((n) => [n, results[n]])));
   }
   return (
@@ -1248,13 +1244,28 @@ function App() {
                 <div className="flex gap-2 shrink-0">
                   <button
                     disabled={!!busy}
-                    onClick={() =>
-                      confirm(
-                        b.removed
-                          ? "Close WoW first. Reinstall these folders?"
-                          : "Close WoW first. Restore these folders?",
-                      ) && run("restore", b.id)
-                    }
+                    onClick={async () => {
+                      const yes = await ask({
+                        kind: "restore",
+                        title: b.removed
+                          ? "Reinstall these addons?"
+                          : "Restore this backup?",
+                        action: b.removed ? "Reinstall" : "Restore",
+                        body: (
+                          <>
+                            <p className="mt-3 text-orange-300">
+                              Close World of Warcraft first.
+                            </p>
+                            <p className="mt-3">
+                              {new Date(+b.id).toLocaleString()} ·{" "}
+                              {bytes.format(b.size)}
+                            </p>
+                            <p className="break-words">{describe(b)}</p>
+                          </>
+                        ),
+                      });
+                      if (yes) run("restore", b.id);
+                    }}
                   >
                     <RotateCcw />
                     {b.removed ? "Reinstall" : "Restore"}
@@ -1536,9 +1547,20 @@ function App() {
                       Save key
                     </button>
                     <button
-                      onClick={() =>
-                        confirm("Delete stored key?") && run("key", "")
-                      }
+                      onClick={async () => {
+                        const yes = await ask({
+                          kind: "key",
+                          title: "Remove the stored key?",
+                          action: "Remove key",
+                          body: (
+                            <p className="mt-3">
+                              Your CurseForge API key is removed from the Linux
+                              keyring. Paste it again here to use CurseForge.
+                            </p>
+                          ),
+                        });
+                        if (yes) run("key", "");
+                      }}
                     >
                       Remove key
                     </button>
@@ -1600,4 +1622,9 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <>
+    <App />
+    <AskHost />
+  </>,
+);

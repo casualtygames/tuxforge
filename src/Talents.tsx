@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ask } from "./Ask";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import {
   Plus,
@@ -653,9 +654,18 @@ export function Talents({ enabled }: { enabled: boolean }) {
               </button>
             )}
             <button
-              onClick={() => {
-                if (window.confirm("Delete " + build.name + "?"))
-                  save(builds.filter((b) => b.id !== build.id));
+              onClick={async () => {
+                const yes = await ask({
+                  kind: "delete",
+                  title: `Delete ${build.name}?`,
+                  action: "Delete build",
+                  body: (
+                    <p className="mt-3 text-orange-300">
+                      This build is removed permanently.
+                    </p>
+                  ),
+                });
+                if (yes) save(builds.filter((b) => b.id !== build.id));
               }}
             >
               <Trash2 />

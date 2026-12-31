@@ -630,3 +630,36 @@ aside button.play:hover:not(:disabled) {
   gap: 4px 12px;
   padding: 3px 0;
 }
+.dialog-backdrop {
+  animation: fade-in 0.12s ease-out;
+}
+.dialog {
+  animation: dialog-in 0.14s ease-out;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.folder-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.folder-list li {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.05);
+  border: 1px solid #2e3038;
+  font-size: 0.8125rem;
+  color: #c9ccd6;
+}
