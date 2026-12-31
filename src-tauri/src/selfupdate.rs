@@ -1,7 +1,7 @@
-//! Updates ForeverAnvil itself from signed releases.
+//! Updates TuxForge itself from signed releases.
 //!
 //! release.sh uploads two files per release to downloads.casualty.games: the
-//! AppImage and a signature, and names them in foreveranvil/latest.json. The
+//! AppImage and a signature, and names them in tuxforge/latest.json. The
 //! signature is Ed25519 over `foreverforge <version> <sha256>` (the format
 //! from before the rename, kept so older installs can still verify updates),
 //! made with a key that never leaves the developer's machine. The app only
@@ -12,8 +12,8 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::Digest;
 
 const HOST: &str = "downloads.casualty.games";
-const LATEST: &str = "https://downloads.casualty.games/foreveranvil/latest.json";
-/// Public half of the release signing key (~/.config/foreveranvil-release).
+const LATEST: &str = "https://downloads.casualty.games/tuxforge/latest.json";
+/// Public half of the release signing key (~/.config/tuxforge-release).
 const PUBLIC_KEY: &str = "036c44f29ea0033e0f921691db67057ba7a8466ff93925d08334a413ff2f02e0";
 // AppImages bundle WebKitGTK, so they are large.
 const MAX: u64 = 256 << 20;
@@ -80,7 +80,7 @@ pub fn check() -> Result<Value> {
         "newer": newer(&version)?,
         // Plain text: the frontend shows it as text, never as HTML.
         "notes": r["notes"].as_str().unwrap_or("").chars().take(4000).collect::<String>(),
-        "url": "https://casualty.games/foreveranvil/",
+        "url": "https://casualty.games/tuxforge/",
     }))
 }
 fn download(c: &reqwest::blocking::Client, url: &str, limit: u64) -> Result<Vec<u8>> {
@@ -121,7 +121,7 @@ pub fn install() -> Result<Value> {
     // old copy until it restarts.
     let dir = exe.parent().context("Unknown install folder")?;
     let mut tmp = tempfile::Builder::new()
-        .prefix(".foreveranvil-update")
+        .prefix(".tuxforge-update")
         .tempfile_in(dir)
         .context("Can't write to the install folder")?;
     tmp.write_all(&binary)?;
@@ -171,7 +171,7 @@ fn versions() {
 #[test]
 fn openssl_signature_verifies() {
     // Made by release.sh's openssl command with the real signing key, over
-    // `foreveranvil 0.0.0 000…0`. Proves the two sides agree on the format.
+    // `foreverforge 0.0.0 000…0`. Proves the two sides agree on the format.
     let sig = hex("871b1e900dd9cf51aac5d24ee08eb706ea30a940d35cd27a1dabba55a6d809f0ce9c568890fd67cb737313d0ce348628f2ee8534b9ed8eea81471729497f990f").unwrap();
     let key = hex(PUBLIC_KEY).unwrap();
     assert!(verify(&key, "0.0.0", &"0".repeat(64), &sig).is_ok());

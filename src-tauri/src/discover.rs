@@ -173,7 +173,7 @@ fn resolve(target: &str, public: bool) -> Result<u64> {
 }
 /// Links an unmapped addon to a CurseForge project after checking that the
 /// project's current release contains a compatible folder of the same name.
-/// The ID goes in the folder's .foreveranvil.json marker, which updates keep.
+/// The ID goes in the folder's .tuxforge.json marker, which updates keep.
 pub fn link(base: &Path, args: &Value) -> Result<Value> {
     let name = args["name"].as_str().context("Missing addon")?;
     let public = args["official"] != true;
@@ -197,9 +197,9 @@ pub fn link(base: &Path, args: &Value) -> Result<Value> {
     ensure!(
         marker.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
             || marker.symlink_metadata()?.is_file(),
-        "Unexpected .foreveranvil.json in {name}"
+        "Unexpected .tuxforge.json in {name}"
     );
-    let tmp = base.join(name).join(".foreveranvil.json.tmp");
+    let tmp = base.join(name).join(".tuxforge.json.tmp");
     fs::write(&tmp, id.to_string())?;
     fs::rename(&tmp, &marker)?;
     Ok(plan)

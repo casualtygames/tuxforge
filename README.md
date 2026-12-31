@@ -1,8 +1,8 @@
-# ForeverAnvil
+# TuxForge
 
-An addon manager and talent planner for **WoW Forever** on Linux. Formerly called ForeverForge.
+An addon manager and talent planner for **WoW Forever** on Linux. Formerly called ForeverForge, then ForeverAnvil.
 
-**[Website](https://casualty.games/foreveranvil/)** · **[Download the latest release](https://casualty.games/foreveranvil/download)**: grab `ForeverAnvil-<version>-x86_64.AppImage` and open it with Gear Lever, or make it executable and run it.
+**[Website](https://casualty.games/tuxforge/)** · **[Download the latest release](https://casualty.games/tuxforge/download)**: grab `TuxForge-<version>-x86_64.AppImage` and open it with Gear Lever, or make it executable and run it.
 
 ![The next talent of your build glowing in the game's talent window](docs/screenshots/in-game-talents.jpg)
 
@@ -19,7 +19,7 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 - **Play.** Open Battle.net on WoW Forever, ready to play, straight from the app.
 - **Back up your settings.** Save and restore your UI layouts, keybindings and addon settings.
 - **Share your setup.** Export your addon list and install it all on another PC.
-- **Updates itself.** New versions of ForeverAnvil install from inside the app.
+- **Updates itself.** New versions of TuxForge install from inside the app.
 
 ## Screenshots
 
@@ -51,11 +51,11 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 
 ![Settings: game folder, tray and startup options](docs/screenshots/settings.png)
 
-![ForeverAnvil offering its own update in Settings](docs/screenshots/app-update.png)
+![TuxForge offering its own update in Settings](docs/screenshots/app-update.png)
 
 ## Getting started
 
-1. Open ForeverAnvil. It finds WoW Forever in Steam automatically; if not, set the folder in **Settings**.
+1. Open TuxForge. It finds WoW Forever in Steam automatically; if not, set the folder in **Settings**.
 2. Go to **My addons** and choose **Check for updates**.
 3. Close WoW, then choose **Update all**.
 4. Find new addons in **Discover**, and plan your talents on the **Talents** page.
@@ -64,7 +64,7 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 
 - Linux only, as an AppImage. FUSE is needed to run it.
 - No account or API key needed.
-- ForeverAnvil reads your game's data files but never changes them, and never touches the running game. The Play button only opens Battle.net on WoW Forever.
+- TuxForge reads your game's data files but never changes them, and never touches the running game. The Play button only opens Battle.net on WoW Forever.
 - Close WoW before updating, restoring or uninstalling addons.
 
 ## More
@@ -74,6 +74,6 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 
 ## License
 
-ForeverAnvil is free software under the [GNU General Public License v3.0 or later](LICENSE): you can use, study, change and share it, and versions you share must stay under the same license.
+TuxForge is free software under the [GNU General Public License v3.0 or later](LICENSE): you can use, study, change and share it, and versions you share must stay under the same license.
 
-The ForeverAnvil name and logo aren't covered by the license. If you share a changed version, give it another name and logo. ForeverAnvil is a fan-made tool and isn't affiliated with or endorsed by Blizzard Entertainment or WoW Forever. Game data and icons are read from your own game and belong to their owners.
+The TuxForge name and logo aren't covered by the license. If you share a changed version, give it another name and logo. TuxForge is a fan-made tool and isn't affiliated with or endorsed by Blizzard Entertainment or WoW Forever. Game data and icons are read from your own game and belong to their owners.

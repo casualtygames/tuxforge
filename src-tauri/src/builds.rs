@@ -16,7 +16,7 @@ const CLASSES: [&str; 9] = ["druid", "hunter", "mage", "paladin", "priest", "rog
 fn client() -> Result<reqwest::blocking::Client> {
     Ok(reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
-        .user_agent(concat!("ForeverAnvil/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("TuxForge/", env!("CARGO_PKG_VERSION")))
         .build()?)
 }
 

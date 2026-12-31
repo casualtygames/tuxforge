@@ -1,18 +1,29 @@
-//! The ForeverAnvil in-game addon: shows the build chosen in the app and
+//! The TuxForge in-game addon: shows the build chosen in the app and
 //! what to take next. The app writes it to the AddOns folder when turned
 //! on, rewrites its plan when the chosen build changes, and removes it when
 //! turned off. It only ever touches a folder it made itself.
 use super::*;
 
-pub const FOLDER: &str = "ForeverAnvil";
+pub const FOLDER: &str = "TuxForge";
 /// Marks the folder as ours, so a user's own folder of that name is never
 /// overwritten or removed.
-pub const MARKER: &str = ".foreveranvil-managed";
-const CODE: &str = include_str!("../addon/ForeverAnvil.lua");
-/// The addon's folder, marker and saved data before the rename. Its saved
-/// data is still read, so characters and sessions carry over.
-const OLD_FOLDER: &str = "ForeverForge";
-const OLD_MARKER: &str = ".foreverforge-managed";
+pub const MARKER: &str = ".tuxforge-managed";
+const CODE: &str = include_str!("../addon/TuxForge.lua");
+/// The addon under the app's earlier names, newest first: its folder, the
+/// marker this app left in it, and the variables of its plans and saved
+/// data. The saved data is still read, so characters and sessions carry
+/// over. Each old name is also a popular CurseForge addon's, so a folder is
+/// only ever touched when it has this app's marker.
+struct Old {
+    folder: &'static str,
+    marker: &'static str,
+    builds: &'static str,
+    db: &'static str,
+}
+const OLD: [Old; 2] = [
+    Old { folder: "ForeverAnvil", marker: ".foreveranvil-managed", builds: "ForeverAnvilBuilds", db: "ForeverAnvilDB" },
+    Old { folder: "ForeverForge", marker: ".foreverforge-managed", builds: "ForeverForgeBuilds", db: "ForeverForgeDB" },
+];
 
 /// Whether `dir` is the addon this app writes.
 pub fn managed(dir: &Path) -> bool {
@@ -62,7 +73,7 @@ fn specs(v: &Value) -> Result<String> {
 
 /// The plans as Lua:
 /// ```lua
-/// ForeverAnvilBuilds = {
+/// TuxForgeBuilds = {
 ///   plans = { ["<build id>"] = { name, className, points } },
 ///   classes = { [classID] = { [1] = "<build id>", [2] = "<build id>" } },
 ///   characters = { ["Name-Realm"] = { [1] = "<build id>", [2] = "<build id>" } },
@@ -73,7 +84,7 @@ fn specs(v: &Value) -> Result<String> {
 fn plans(args: &Value) -> Result<String> {
     let builds = args["plans"].as_array().context("Missing builds")?;
     ensure!(builds.len() <= 60, "Too many builds");
-    let mut out = String::from("ForeverAnvilBuilds = {\n  plans = {\n");
+    let mut out = String::from("TuxForgeBuilds = {\n  plans = {\n");
     for b in builds {
         out.push_str(&plan(b)?);
     }
@@ -126,28 +137,32 @@ fn write_file(path: &Path, data: &str) -> Result<()> {
     Ok(())
 }
 
-/// The addon from before the rename, if this app wrote it. A folder of that
-/// name without the old marker (such as the CurseForge addon called
-/// ForeverForge) is never touched.
-fn old_dir(base: &Path) -> Option<std::path::PathBuf> {
-    let dir = base.join(OLD_FOLDER);
-    dir.join(OLD_MARKER).is_file().then_some(dir)
+/// The addon folders under earlier names that this app wrote, newest first.
+fn old_dirs(base: &Path) -> Vec<(&'static Old, std::path::PathBuf)> {
+    OLD.iter()
+        .map(|o| (o, base.join(o.folder)))
+        .filter(|(o, dir)| dir.join(o.marker).is_file())
+        .collect()
 }
 
-/// Replaces the addon from before the rename with this one, keeping the
-/// builds it followed.
+/// Replaces the addon under an earlier name with this one, keeping the
+/// builds the newest of them followed.
 fn retire_old(base: &Path) -> Result<()> {
-    let Some(old) = old_dir(base) else { return Ok(()) };
-    if !base.join(FOLDER).exists() {
-        let plans = std::fs::read_to_string(old.join("Build.lua")).unwrap_or_default();
-        let plans = match plans.strip_prefix("ForeverForgeBuilds = {") {
-            Some(rest) => format!("ForeverAnvilBuilds = {{{rest}"),
-            None => "ForeverAnvilBuilds = { plans = {} }\n".to_string(),
-        };
-        install(base, &plans)?;
+    let old = old_dirs(base);
+    if let Some((o, dir)) = old.first() {
+        if !base.join(FOLDER).exists() {
+            let plans = std::fs::read_to_string(dir.join("Build.lua")).unwrap_or_default();
+            let plans = match plans.strip_prefix(&format!("{} = {{", o.builds)) {
+                Some(rest) => format!("TuxForgeBuilds = {{{rest}"),
+                None => "TuxForgeBuilds = { plans = {} }\n".to_string(),
+            };
+            install(base, &plans)?;
+        }
     }
     if installed(base) {
-        std::fs::remove_dir_all(&old)?;
+        for (_, dir) in old {
+            std::fs::remove_dir_all(dir)?;
+        }
     }
     Ok(())
 }
@@ -164,19 +179,19 @@ fn install(base: &Path, plans: &str) -> Result<()> {
     if dir.exists() {
         ensure!(
             managed(&dir),
-            "An addon folder named {FOLDER} that ForeverAnvil didn't make is already there. Rename or remove it first"
+            "An addon folder named {FOLDER} that TuxForge didn't make is already there. Rename or remove it first"
         );
     } else {
         std::fs::create_dir(&dir)?;
-        std::fs::write(dir.join(MARKER), "Written by the ForeverAnvil app. Turn it off on the Talents page.\n")?;
+        std::fs::write(dir.join(MARKER), "Written by the TuxForge app. Turn it off on the Talents page.\n")?;
     }
     let toc = format!(
-        "## Interface: {}\n## Title: ForeverAnvil\n## Notes: Follow your ForeverAnvil talent build in game. /fanvil to show or hide.\n## Author: ForeverAnvil\n## Version: {}\n## SavedVariables: ForeverAnvilDB\n\nBuild.lua\nForeverAnvil.lua\n",
+        "## Interface: {}\n## Title: TuxForge\n## Notes: Follow your TuxForge talent build in game. /tux to show or hide.\n## Author: TuxForge\n## Version: {}\n## SavedVariables: TuxForgeDB\n\nBuild.lua\nTuxForge.lua\n",
         game::current().interface(),
         selfupdate::current()
     );
-    write_file(&dir.join("ForeverAnvil.toc"), &toc)?;
-    write_file(&dir.join("ForeverAnvil.lua"), CODE)?;
+    write_file(&dir.join("TuxForge.toc"), &toc)?;
+    write_file(&dir.join("TuxForge.lua"), CODE)?;
     write_file(&dir.join("Build.lua"), plans)?;
     Ok(())
 }
@@ -185,7 +200,7 @@ fn install(base: &Path, plans: &str) -> Result<()> {
 /// app, keeping its plans. Nothing happens if it isn't installed.
 pub fn refresh(base: &Path) -> Result<()> {
     retire_old(base)?;
-    let file = base.join(FOLDER).join("ForeverAnvil.lua");
+    let file = base.join(FOLDER).join("TuxForge.lua");
     if installed(base) && std::fs::read_to_string(&file).ok().as_deref() != Some(CODE) {
         write_file(&file, CODE)?;
     }
@@ -196,11 +211,11 @@ pub fn refresh(base: &Path) -> Result<()> {
 pub fn remove(base: &Path) -> Result<Value> {
     let dir = base.join(FOLDER);
     if dir.exists() {
-        ensure!(managed(&dir), "The {FOLDER} addon folder wasn't made by ForeverAnvil, so it was left alone");
+        ensure!(managed(&dir), "The {FOLDER} addon folder wasn't made by TuxForge, so it was left alone");
         std::fs::remove_dir_all(&dir)?;
     }
-    if let Some(old) = old_dir(base) {
-        std::fs::remove_dir_all(old)?;
+    for (_, dir) in old_dirs(base) {
+        std::fs::remove_dir_all(dir)?;
     }
     Ok(Value::Null)
 }
@@ -211,7 +226,7 @@ pub fn installed(base: &Path) -> bool {
 }
 
 /// The addon's saved settings in each WoW account
-/// (`_forever_/WTF/Account/*/SavedVariables/ForeverAnvil.lua`, which the
+/// (`_forever_/WTF/Account/*/SavedVariables/TuxForge.lua`, which the
 /// game writes on logout and /reload). Read only.
 fn saved(base: &Path) -> Result<Vec<Value>> {
     let flavor = base.parent().and_then(Path::parent).context("Unexpected AddOns location")?;
@@ -219,11 +234,13 @@ fn saved(base: &Path) -> Result<Vec<Value>> {
     let mut out = vec![];
     for account in std::fs::read_dir(&accounts).into_iter().flatten().flatten() {
         let vars = account.path().join("SavedVariables");
-        // The old addon's first, so the new one's items win in `items`.
-        if let Some(db) = read_db(&vars.join("ForeverForge.lua"), "ForeverForgeDB") {
-            out.push(finished(db));
+        // The oldest first, so newer items win in `items`.
+        for o in OLD.iter().rev() {
+            if let Some(db) = read_db(&vars.join(format!("{}.lua", o.folder)), o.db) {
+                out.push(finished(db));
+            }
         }
-        if let Some(db) = read_db(&vars.join("ForeverAnvil.lua"), "ForeverAnvilDB") {
+        if let Some(db) = read_db(&vars.join("TuxForge.lua"), "TuxForgeDB") {
             out.push(db);
         }
     }
@@ -239,10 +256,10 @@ fn read_db(file: &Path, name: &str) -> Option<Value> {
     Some(vars[name].take()).filter(Value::is_object)
 }
 
-/// Saved data from before the rename. The sessions it had open were never
-/// finished in game, so they count as finished ones. Only characters with
-/// the fields this addon saves are kept: another addon called ForeverForge
-/// may use the same variable name.
+/// Saved data under an earlier name. The sessions it had open were never
+/// finished in game, so they count as finished ones. Only entries shaped
+/// like this addon's are kept: the CurseForge addons with those names may
+/// use the same variable names.
 fn finished(mut db: Value) -> Value {
     let mut sessions = match db["sessions"].take() {
         Value::Object(m) => m.into_iter().map(|(_, v)| v).collect(),
@@ -255,6 +272,10 @@ fn finished(mut db: Value) -> Value {
     db["sessions"] = json!(sessions);
     if let Value::Object(chars) = &mut db["characters"] {
         chars.retain(|_, c| c["level"].is_number() && c["classID"].is_number());
+    }
+    if let Value::Object(items) = &mut db["items"] {
+        // Lua lists read as numbered tables.
+        items.retain(|_, i| i["lines"].is_object() || i["lines"].is_array());
     }
     db
 }
@@ -346,7 +367,7 @@ fn collect_sessions(dbs: Vec<Value>) -> Vec<Value> {
 
 #[test]
 fn reads_sessions_newest_first() -> Result<()> {
-    let text = r#"ForeverAnvilDB = {
+    let text = r#"TuxForgeDB = {
   ["sessions"] = {
     { ["start"] = 100, ["xp"] = 5, ["key"] = "A-R" },
     { ["start"] = 300, ["xp"] = 7, ["key"] = "B-R" },
@@ -357,7 +378,7 @@ fn reads_sessions_newest_first() -> Result<()> {
   ["characters"] = { ["A-R"] = { ["bags"] = { [3604] = { ["n"] = "Bandolier", ["q"] = 2, ["i"] = 133693 } } } },
 }"#;
     let mut vars = crate::savedvars::parse(text)?;
-    let list = collect_sessions(vec![vars["ForeverAnvilDB"].take()]);
+    let list = collect_sessions(vec![vars["TuxForgeDB"].take()]);
     let starts: Vec<_> = list.iter().map(|s| s["start"].as_i64().unwrap()).collect();
     assert_eq!(starts, [500, 300, 100]);
     assert_eq!(list[0]["latest"], json!(true));
@@ -396,16 +417,16 @@ fn writes_and_removes_only_its_own_folder() -> Result<()> {
     let plan = std::fs::read_to_string(base.join(FOLDER).join("Build.lua"))?;
     assert!(plan.contains(r#"name = "Frost \"leveling\"\\","#), "{plan}");
     assert!(plan.contains("node = 105958"));
-    assert!(plan.starts_with("ForeverAnvilBuilds = {\n  plans = {\n    [\"abc1\"] = {"), "{plan}");
+    assert!(plan.starts_with("TuxForgeBuilds = {\n  plans = {\n    [\"abc1\"] = {"), "{plan}");
     assert!(plan.contains(r#"[8] = { [1] = "abc1", }"#), "{plan}");
     assert!(plan.contains(r#"["Jaina-Forever \"EU\""] = { [1] = "abc1", [2] = "abc1", }"#), "{plan}");
     // Ids that could break out of the Lua string are refused.
     assert!(write(&base, &json!({"plans": [], "classes": {"8": {"1": "a\"b"}}})).is_err());
     assert!(installed(&base));
     // Old code is brought up to date; the plans stay.
-    std::fs::write(base.join(FOLDER).join("ForeverAnvil.lua"), "-- old")?;
+    std::fs::write(base.join(FOLDER).join("TuxForge.lua"), "-- old")?;
     refresh(&base)?;
-    assert_eq!(std::fs::read_to_string(base.join(FOLDER).join("ForeverAnvil.lua"))?, CODE);
+    assert_eq!(std::fs::read_to_string(base.join(FOLDER).join("TuxForge.lua"))?, CODE);
     assert!(std::fs::read_to_string(base.join(FOLDER).join("Build.lua"))?.contains("node = 105958"));
     remove(&base)?;
     // Not installed: nothing is written.
@@ -422,29 +443,38 @@ fn writes_and_removes_only_its_own_folder() -> Result<()> {
 }
 
 #[test]
-fn replaces_the_addon_from_before_the_rename() -> Result<()> {
+fn replaces_the_addon_under_earlier_names() -> Result<()> {
     let t = tempfile::tempdir()?;
     let base = t.path().join("Interface/AddOns");
-    let old = base.join(OLD_FOLDER);
-    std::fs::create_dir_all(&old)?;
-    std::fs::write(old.join(OLD_MARKER), "")?;
-    std::fs::write(old.join("Build.lua"), "ForeverForgeBuilds = {\n  plans = { x = 1 },\n}\n")?;
+    for (folder, marker, builds) in [
+        ("ForeverForge", ".foreverforge-managed", "ForeverForgeBuilds = {\n  plans = { x = 1 },\n}\n"),
+        ("ForeverAnvil", ".foreveranvil-managed", "ForeverAnvilBuilds = {\n  plans = { y = 2 },\n}\n"),
+    ] {
+        std::fs::create_dir_all(base.join(folder))?;
+        std::fs::write(base.join(folder).join(marker), "")?;
+        std::fs::write(base.join(folder).join("Build.lua"), builds)?;
+    }
     refresh(&base)?;
-    assert!(installed(&base) && !old.exists());
+    assert!(installed(&base));
+    assert!(!base.join("ForeverForge").exists() && !base.join("ForeverAnvil").exists());
+    // The newest earlier addon's builds are kept.
     let plans = std::fs::read_to_string(base.join(FOLDER).join("Build.lua"))?;
-    assert_eq!(plans, "ForeverAnvilBuilds = {\n  plans = { x = 1 },\n}\n");
-    // A ForeverForge folder this app didn't write, such as the CurseForge
-    // addon of that name, stays, even when the addon is turned off.
-    std::fs::create_dir_all(&old)?;
-    std::fs::write(old.join("ForeverForge.toc"), "")?;
+    assert_eq!(plans, "TuxForgeBuilds = {\n  plans = { y = 2 },\n}\n");
+    // Folders of those names this app didn't write, such as the CurseForge
+    // addons, stay, even when the addon is turned off.
+    for folder in ["ForeverForge", "ForeverAnvil"] {
+        std::fs::create_dir_all(base.join(folder))?;
+        std::fs::write(base.join(folder).join(format!("{folder}.toc")), "")?;
+    }
     refresh(&base)?;
     remove(&base)?;
-    assert!(old.join("ForeverForge.toc").exists());
+    assert!(base.join("ForeverForge/ForeverForge.toc").exists());
+    assert!(base.join("ForeverAnvil/ForeverAnvil.toc").exists());
     Ok(())
 }
 
 #[test]
-fn reads_saved_data_from_before_the_rename() -> Result<()> {
+fn reads_saved_data_from_earlier_names() -> Result<()> {
     let t = tempfile::tempdir()?;
     let base = t.path().join("_forever_/Interface/AddOns");
     std::fs::create_dir_all(&base)?;
@@ -457,23 +487,34 @@ fn reads_saved_data_from_before_the_rename() -> Result<()> {
     ["B-R"] = { ["level"] = 3, ["classID"] = 2, ["time"] = 4 }, ["junk"] = { ["x"] = 1 } },
   ["sessions"] = { { ["start"] = 100, ["xp"] = 5 } },
   ["sessionNow"] = { ["A-R"] = { ["start"] = 200, ["xp"] = 1 } },
-  ["items"] = { [1] = "old", [2] = "kept" },
+  ["items"] = { [1] = { ["lines"] = { "oldest" } }, [2] = { ["lines"] = { "kept" } }, [3] = "not ours" },
 }"#,
     )?;
     std::fs::write(
         vars.join("ForeverAnvil.lua"),
         r#"ForeverAnvilDB = {
-  ["characters"] = { ["A-R"] = { ["level"] = 11, ["classID"] = 1, ["time"] = 9 } },
+  ["characters"] = { ["A-R"] = { ["level"] = 11, ["classID"] = 1, ["time"] = 7 } },
+  ["sessionNow"] = { ["A-R"] = { ["start"] = 250, ["xp"] = 3 } },
+  ["items"] = { [1] = { ["lines"] = { "older" } } },
+}"#,
+    )?;
+    std::fs::write(
+        vars.join("TuxForge.lua"),
+        r#"TuxForgeDB = {
+  ["characters"] = { ["A-R"] = { ["level"] = 12, ["classID"] = 1, ["time"] = 9 } },
   ["sessionNow"] = { ["A-R"] = { ["start"] = 300, ["xp"] = 2 } },
-  ["items"] = { [1] = "new" },
+  ["items"] = { [1] = { ["lines"] = { "new" } } },
 }"#,
     )?;
     let chars = characters(&base)?;
     let levels: Vec<_> = chars.as_array().unwrap().iter().map(|c| (c["key"].clone(), c["level"].clone())).collect();
-    assert_eq!(levels, [(json!("A-R"), json!(11)), (json!("B-R"), json!(3))]);
+    assert_eq!(levels, [(json!("A-R"), json!(12)), (json!("B-R"), json!(3))]);
     let list = sessions(&base)?;
     let starts: Vec<_> = list.as_array().unwrap().iter().map(|s| (s["start"].clone(), s["latest"].clone())).collect();
-    assert_eq!(starts, [(json!(300), json!(true)), (json!(200), Value::Null), (json!(100), Value::Null)]);
-    assert_eq!(items(&base)?, json!({"1": "new", "2": "kept"}));
+    assert_eq!(
+        starts,
+        [(json!(300), json!(true)), (json!(250), Value::Null), (json!(200), Value::Null), (json!(100), Value::Null)]
+    );
+    assert_eq!(items(&base)?, json!({"1": {"lines": {"1": "new"}}, "2": {"lines": {"1": "kept"}}}));
     Ok(())
 }

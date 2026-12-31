@@ -20,7 +20,7 @@ pub struct Addon {
     pub outdated: bool,
     pub camelot: Option<bool>,
     pub project: Option<u64>,
-    /// The project comes from a link the user made (a .foreveranvil.json
+    /// The project comes from a link the user made (a .tuxforge.json
     /// holding just an ID), not from the TOC or a managed bundle.
     pub linked: bool,
     pub contract: Option<String>,
@@ -30,17 +30,20 @@ pub struct Addon {
     pub modified: u64,
 }
 /// The file in an addon folder holding its CurseForge link or bundle.
-pub const LINK: &str = ".foreveranvil.json";
-/// The link file in `dir`: before the rename it was `.foreverforge.json`,
-/// which is still read until an update writes the new one.
+pub const LINK: &str = ".tuxforge.json";
+/// The link file in `dir`. Under the app's earlier names it was
+/// `.foreveranvil.json` or `.foreverforge.json`, which are still read until
+/// an update writes the current one.
 pub fn link_file(dir: &Path) -> PathBuf {
     let new = dir.join(LINK);
-    let old = dir.join(".foreverforge.json");
-    if new.symlink_metadata().is_err() && old.symlink_metadata().is_ok() {
-        old
-    } else {
-        new
+    if new.symlink_metadata().is_err() {
+        for old in [".foreveranvil.json", ".foreverforge.json"] {
+            if dir.join(old).symlink_metadata().is_ok() {
+                return dir.join(old);
+            }
+        }
     }
+    new
 }
 pub fn safe(s: &str) -> bool {
     !s.is_empty()

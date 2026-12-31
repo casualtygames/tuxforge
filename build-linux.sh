@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds and tests ForeverAnvil in a disposable container, then packages it as
+# Builds and tests TuxForge in a disposable container, then packages it as
 # an AppImage. Nothing is installed on the host. Outputs:
-#   src-tauri/target/release/foreveranvil                     (plain binary)
+#   src-tauri/target/release/tuxforge                     (plain binary)
 #   src-tauri/target/release/bundle/appimage/*.AppImage       (release file)
 set -euo pipefail
 cd "$(dirname "$0")"

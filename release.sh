@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds, signs and publishes a ForeverAnvil AppImage release on Codeberg,
+# Builds, signs and publishes a TuxForge AppImage release on Codeberg,
 # GitHub and downloads.casualty.games, where the app updates from.
 #
 #   bash release.sh 0.2.0 [notes.md]
@@ -8,10 +8,10 @@
 # "## Unreleased" section of CHANGELOG.md (which then gets this version's
 # heading, with a fresh empty Unreleased above it), else from the commits
 # since the last release. Needs:
-#   - the signing key at ~/.config/foreveranvil-release/signing.pem
-#     (or FOREVERANVIL_SIGNING_KEY); its public half is in selfupdate.rs
+#   - the signing key at ~/.config/tuxforge-release/signing.pem
+#     (or TUXFORGE_SIGNING_KEY); its public half is in selfupdate.rs
 #   - a Codeberg token with write:repository, in CODEBERG_TOKEN or stored with
-#     secret-tool store --label="ForeverAnvil releases" service codeberg.org purpose foreveranvil-release
+#     secret-tool store --label="TuxForge releases" service codeberg.org purpose tuxforge-release
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,10 +19,10 @@ die() { echo "release: $*" >&2; exit 1; }
 version=${1:-}
 notes_file=${2:-}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: bash release.sh X.Y.Z [notes.md]"
-repo=casualty/forever-anvil
+repo=casualty/tuxforge
 api=https://codeberg.org/api/v1/repos/$repo
-key=${FOREVERANVIL_SIGNING_KEY:-$HOME/.config/foreveranvil-release/signing.pem}
-asset=ForeverAnvil-$version-x86_64.AppImage
+key=${TUXFORGE_SIGNING_KEY:-$HOME/.config/tuxforge-release/signing.pem}
+asset=TuxForge-$version-x86_64.AppImage
 # Installs from before the rename (1.7.2 and older) update from Codeberg's
 # latest release, and look for this name there. The newest release carries
 # a copy under it.
@@ -39,7 +39,7 @@ current=$(sed -n 's/^version *= *"\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
 public=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
 grep -q "\"$public\"" src-tauri/src/selfupdate.rs ||
     die "signing key doesn't match PUBLIC_KEY in selfupdate.rs"
-token=${CODEBERG_TOKEN:-$(secret-tool lookup service codeberg.org purpose foreveranvil-release 2>/dev/null || true)}
+token=${CODEBERG_TOKEN:-$(secret-tool lookup service codeberg.org purpose tuxforge-release 2>/dev/null || true)}
 [[ -n $token ]] || die "no Codeberg token (set CODEBERG_TOKEN or store one with secret-tool)"
 [[ -z $notes_file || -r $notes_file ]] || die "can't read $notes_file"
 
@@ -68,7 +68,7 @@ echo "Releasing $current -> $version"
 sed -i "s/^version *= *\"$current\"/version=\"$version\"/" src-tauri/Cargo.toml
 sed -i "s/\"version\": \"$current\"/\"version\": \"$version\"/" src-tauri/tauri.conf.json
 # The lockfile records the package version too; --locked builds need it to match.
-awk -v v="$version" 'prev ~ /^name = "foreveranvil"$/ && /^version = / { $0 = "version = \"" v "\"" } { print; prev = $0 }' \
+awk -v v="$version" 'prev ~ /^name = "tuxforge"$/ && /^version = / { $0 = "version = \"" v "\"" } { print; prev = $0 }' \
     src-tauri/Cargo.lock > "$work/Cargo.lock" && cp "$work/Cargo.lock" src-tauri/Cargo.lock
 
 if $changelog; then
@@ -76,7 +76,7 @@ if $changelog; then
 fi
 
 bash build-linux.sh
-built=src-tauri/target/release/bundle/appimage/ForeverAnvil_${version}_amd64.AppImage
+built=src-tauri/target/release/bundle/appimage/TuxForge_${version}_amd64.AppImage
 [[ -f $built ]] || die "build produced no AppImage at $built"
 cp "$built" "$work/$asset"
 sha=$(sha256sum "$work/$asset" | cut -d' ' -f1)
@@ -89,14 +89,14 @@ openssl pkeyutl -verify -pubin -inkey "$work/public.pem" -rawin -in "$work/messa
     -sigfile "$work/$asset.sig" >/dev/null || die "signature check failed"
 
 git commit -qam "Release v$version"
-git tag -a "v$version" -m "ForeverAnvil $version"
+git tag -a "v$version" -m "TuxForge $version"
 git push -q origin main "v$version"
 # Mirror to GitHub when that remote is set up; a failure there only warns.
 if git remote get-url github >/dev/null 2>&1; then
     git push -q github main "v$version" || echo "warning: pushing to GitHub failed" >&2
 fi
 
-body=$(jq -n --arg tag "v$version" --arg name "ForeverAnvil $version" --rawfile notes "$work/notes" \
+body=$(jq -n --arg tag "v$version" --arg name "TuxForge $version" --rawfile notes "$work/notes" \
     '{tag_name: $tag, name: $name, body: $notes}')
 id=$(curl -fsS -H @"$work/auth" -H 'Content-Type: application/json' -d "$body" "$api/releases" | jq -r .id)
 [[ $id =~ ^[0-9]+$ ]] || die "creating the release failed"

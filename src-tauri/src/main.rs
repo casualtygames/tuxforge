@@ -77,7 +77,7 @@ fn run(
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
         ensure!(
             file.is_absolute()
-                && name.starts_with("ForeverAnvil-addons-")
+                && name.starts_with("TuxForge-addons-")
                 && name.ends_with(".json")
                 && file.is_file(),
             "Not an exported addon list"
@@ -298,7 +298,7 @@ fn folders(base: &Path) -> Result<Vec<String>> {
 fn main() {
     legacy::home();
     tauri::Builder::default()
-        // Opening ForeverAnvil again while it runs (say, hidden in the tray)
+        // Opening TuxForge again while it runs (say, hidden in the tray)
         // brings the running window forward instead of starting a second copy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show(app);
@@ -331,7 +331,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![execute])
         .run(tauri::generate_context!())
-        .expect("ForeverAnvil failed to start")
+        .expect("TuxForge failed to start")
 }
 #[cfg(test)]
 mod tests;

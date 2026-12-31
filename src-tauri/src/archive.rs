@@ -53,9 +53,11 @@ pub fn unpack(bytes: &[u8], dest: &Path, owner: &str) -> Result<()> {
 }
 pub fn history(base: &Path) -> PathBuf {
     let interface = base.parent().unwrap();
-    let h = interface.join(".foreveranvil");
-    // Backups made before the rename.
-    legacy::adopt(&interface.join(legacy::OLD_HISTORY), &h);
+    let h = interface.join(".tuxforge");
+    // Backups made under the app's earlier names.
+    for old in legacy::OLD_HISTORIES {
+        legacy::adopt(&interface.join(old), &h);
+    }
     h
 }
 /// Total bytes of the files under `p`. Symlinks are counted as links, never

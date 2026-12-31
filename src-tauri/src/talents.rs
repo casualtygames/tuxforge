@@ -113,18 +113,18 @@ fn table(files: &HashMap<u32, Vec<u8>>, id: u32, layout: Option<u32>) -> Result<
     let t = Table::parse(files.get(&id).with_context(|| format!("Game table {id} missing"))?)?;
     ensure!(
         layout.is_none_or(|l| l == t.layout),
-        "This game version's talent data has a new format. Update ForeverAnvil."
+        "This game version's talent data has a new format. Update TuxForge."
     );
     Ok(t)
 }
 
-/// ForeverAnvil's cache folder (talent trees, item icons).
+/// TuxForge's cache folder (talent trees, item icons).
 pub fn cache_dir() -> Option<std::path::PathBuf> {
     let dir = std::env::var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .filter(|d| d.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
-    Some(dir.join("foreveranvil"))
+    Some(dir.join("tuxforge"))
 }
 /// Where the talent trees last read are kept between runs.
 fn cache_file() -> Option<std::path::PathBuf> {
@@ -435,12 +435,12 @@ pub fn load(base: &Path) -> Result<Value> {
     Ok(result)
 }
 
-/// Reads the real installed client when FOREVERANVIL_GAME points at its
+/// Reads the real installed client when TUXFORGE_GAME points at its
 /// `_forever_/Interface/AddOns` folder.
 #[test]
 #[ignore]
 fn live_talents() -> Result<()> {
-    let base = PathBuf::from(std::env::var("FOREVERANVIL_GAME")?);
+    let base = PathBuf::from(std::env::var("TUXFORGE_GAME")?);
     let started = std::time::Instant::now();
     let v = load(&base)?;
     println!("first read {:?}", started.elapsed());
@@ -472,7 +472,7 @@ fn live_talents() -> Result<()> {
         v["backgrounds"].to_string().len() / 1024,
         v["build"]
     );
-    if let Ok(out) = std::env::var("FOREVERANVIL_TALENTS_OUT") {
+    if let Ok(out) = std::env::var("TUXFORGE_TALENTS_OUT") {
         std::fs::write(out, v.to_string())?;
     }
     assert!(talents > 450 && unnamed <= 20);

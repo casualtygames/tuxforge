@@ -330,7 +330,7 @@ fn uninstall_and_reinstall_bundle() -> Result<()> {
     for n in ["Bag", "BagLib"] {
         addon(&base, n, "", "1", "16001");
         fs::write(
-            base.join(n).join(".foreveranvil.json"),
+            base.join(n).join(".tuxforge.json"),
             serde_json::to_vec(&bundle)?,
         )?;
     }
@@ -376,16 +376,18 @@ fn links_are_markers_only() -> Result<()> {
     addon(&base, "Tagged", "", "1\n## X-Curse-Project-ID: 55", "16001");
     let loose = inspect(&base, "Loose")?;
     assert_eq!((loose.project, loose.linked), (None, false));
-    fs::write(base.join("Loose/.foreveranvil.json"), "123")?;
+    fs::write(base.join("Loose/.tuxforge.json"), "123")?;
     let loose = inspect(&base, "Loose")?;
     assert_eq!((loose.project, loose.linked), (Some(123), true));
     discover::unlink(&base, "Loose")?;
     assert_eq!(inspect(&base, "Loose")?.project, None);
-    // A link made before the rename still counts, and unlinks.
-    fs::write(base.join("Loose/.foreverforge.json"), "124")?;
-    assert_eq!(inspect(&base, "Loose")?.project, Some(124));
-    discover::unlink(&base, "Loose")?;
-    assert!(!base.join("Loose/.foreverforge.json").exists() && inspect(&base, "Loose")?.project.is_none());
+    // Links made under the app's earlier names still count, and unlink.
+    for old in [".foreveranvil.json", ".foreverforge.json"] {
+        fs::write(base.join("Loose").join(old), "124")?;
+        assert_eq!(inspect(&base, "Loose")?.project, Some(124));
+        discover::unlink(&base, "Loose")?;
+        assert!(!base.join("Loose").join(old).exists() && inspect(&base, "Loose")?.project.is_none());
+    }
     // A TOC's own project ID is not a link and can't be removed.
     let tagged = inspect(&base, "Tagged")?;
     assert_eq!((tagged.project, tagged.linked), (Some(55), false));

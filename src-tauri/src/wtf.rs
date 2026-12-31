@@ -1,6 +1,6 @@
 //! Backups of WoW's saved settings: the `_forever_/WTF` folder (UI layouts,
 //! keybindings, SavedVariables). They are ZIP files in
-//! Interface/.foreveranvil/settings/<milliseconds>.zip, separate from addon
+//! Interface/.tuxforge/settings/<milliseconds>.zip, separate from addon
 //! backups. WoW writes WTF on /reload and logout, so restoring needs the game
 //! fully closed.
 use super::*;

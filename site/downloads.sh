@@ -2,7 +2,7 @@
 # Uploads a release to the R2 bucket behind downloads.casualty.games, where
 # every version is kept:
 #   bash site/downloads.sh VERSION APPIMAGE SIGNATURE NOTES
-# foreveranvil/latest.json then names the newest version, for the website:
+# tuxforge/latest.json then names the newest version, for the website:
 # { version, date, appimage, sig, size, sha256, notes }.
 #
 # Needs the Cloudflare token site/deploy.sh uses, with R2 edit on the account.
@@ -15,13 +15,13 @@ version=$1 appimage=$2 sig=$3 notes=$4
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "bad version $version"
 for f in "$appimage" "$sig" "$notes"; do [[ -r $f ]] || die "can't read $f"; done
 
-bucket=foreveranvil
-prefix=foreveranvil
+bucket=tuxforge
+prefix=tuxforge
 host=https://downloads.casualty.games
 zone_name=casualty.games
 cf=https://api.cloudflare.com/client/v4
 
-token=${CLOUDFLARE_API_TOKEN:-$(secret-tool lookup service cloudflare.com purpose foreveranvil 2>/dev/null || true)}
+token=${CLOUDFLARE_API_TOKEN:-$(secret-tool lookup service cloudflare.com purpose tuxforge 2>/dev/null || true)}
 [[ -n $token ]] || die "no Cloudflare token (set CLOUDFLARE_API_TOKEN or store one with secret-tool)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -35,7 +35,7 @@ r2() {
         bunx --bun wrangler@4 r2 object "$@" --remote
 }
 
-name=ForeverAnvil-$version-x86_64.AppImage
+name=TuxForge-$version-x86_64.AppImage
 r2 put "$bucket/$prefix/$name" --file "$appimage" --content-type application/octet-stream >/dev/null
 r2 put "$bucket/$prefix/$name.sig" --file "$sig" --content-type application/octet-stream >/dev/null
 echo "Uploaded $name and its signature"
@@ -50,4 +50,8 @@ jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 r2 put "$bucket/$prefix/latest.json" --file "$work/latest.json" \
     --content-type application/json --cache-control "max-age=60" >/dev/null
 echo "Updated $host/$prefix/latest.json"
+# Installs of 1.8.0, when the app was called ForeverAnvil, look here.
+r2 put "$bucket/foreveranvil/latest.json" --file "$work/latest.json" \
+    --content-type application/json --cache-control "max-age=60" >/dev/null
+echo "Updated $host/foreveranvil/latest.json for 1.8.0 installs"
 

@@ -448,8 +448,7 @@ export function Characters({ enabled }: { enabled: boolean }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <p>
-          The ForeverAnvil addon records each character when you log out or
-          /reload.
+          The TuxForge addon records each character when you log out or /reload.
         </p>
         <div className="flex items-center gap-2">
           <select
@@ -519,8 +518,8 @@ export function Characters({ enabled }: { enabled: boolean }) {
         <section className="panel p-5">
           <p>
             {ingame
-              ? "No characters yet. Log in to WoW Forever with the ForeverAnvil addon on, then log out or /reload."
-              : 'The ForeverAnvil addon isn\'t installed. Turn on "Follow builds in game" on the Talents page, then log in to WoW Forever and log out or /reload.'}
+              ? "No characters yet. Log in to WoW Forever with the TuxForge addon on, then log out or /reload."
+              : 'The TuxForge addon isn\'t installed. Turn on "Follow builds in game" on the Talents page, then log in to WoW Forever and log out or /reload.'}
           </p>
         </section>
       )}

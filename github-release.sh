@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Publishes a release on GitHub (thomasdye/forever-anvil) for an existing
+# Publishes a release on GitHub (thomasdye/tuxforge) for an existing
 # tag, with its notes and files. release.sh runs it for each release.
 #
 #   bash github-release.sh VERSION NOTES [FILE...]
 #
-# RELEASE_NAME sets the title (default "ForeverAnvil VERSION").
+# RELEASE_NAME sets the title (default "TuxForge VERSION").
 # A release that already exists keeps its notes; files it already has are
 # skipped. Needs a fine-grained token for the repo with Contents read and
 # write, in GITHUB_TOKEN or stored with
-#   secret-tool store --label="ForeverAnvil GitHub releases" service github.com purpose foreveranvil-release
+#   secret-tool store --label="TuxForge GitHub releases" service github.com purpose tuxforge-release
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -19,9 +19,9 @@ shift 2
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "bad version $version"
 [[ -r $notes ]] || die "can't read $notes"
 for f in "$@"; do [[ -r $f ]] || die "can't read $f"; done
-repo=thomasdye/forever-anvil
+repo=thomasdye/tuxforge
 api=https://api.github.com/repos/$repo
-token=${GITHUB_TOKEN:-$(secret-tool lookup service github.com purpose foreveranvil-release 2>/dev/null || true)}
+token=${GITHUB_TOKEN:-$(secret-tool lookup service github.com purpose tuxforge-release 2>/dev/null || true)}
 [[ -n $token ]] || die "no GitHub token (set GITHUB_TOKEN or store one with secret-tool)"
 
 work=$(mktemp -d)
@@ -31,7 +31,7 @@ trap 'rm -rf "$work"' EXIT
 gh() { curl -fsS -H @"$work/headers" "$@"; }
 
 if ! gh "$api/releases/tags/v$version" > "$work/release.json" 2>/dev/null; then
-    body=$(jq -n --arg tag "v$version" --arg name "${RELEASE_NAME:-ForeverAnvil $version}" --rawfile notes "$notes" \
+    body=$(jq -n --arg tag "v$version" --arg name "${RELEASE_NAME:-TuxForge $version}" --rawfile notes "$notes" \
         '{tag_name: $tag, name: $name, body: $notes}')
     gh -H 'Content-Type: application/json' -d "$body" "$api/releases" > "$work/release.json" ||
         die "creating the release for v$version failed (is the tag pushed?)"

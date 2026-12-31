@@ -1,7 +1,7 @@
 //! The tray icon, and closing the window to it.
 //!
 //! With "close to tray" on (the default), closing the window hides it and
-//! ForeverAnvil keeps running in the tray: left-click the icon to bring it
+//! TuxForge keeps running in the tray: left-click the icon to bring it
 //! back, right-click for Show and Quit. The choice is kept in tray.json in
 //! the app's config folder. Without a working tray, closing always quits, so
 //! the window can't vanish with no way back.
@@ -69,16 +69,16 @@ struct Tray {
 }
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
-        "foreveranvil".into()
+        "tuxforge".into()
     }
     fn title(&self) -> String {
-        "ForeverAnvil".into()
+        "TuxForge".into()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         self.icon.clone()
     }
     fn tool_tip(&self) -> ksni::ToolTip {
-        ksni::ToolTip { title: "ForeverAnvil".into(), ..Default::default() }
+        ksni::ToolTip { title: "TuxForge".into(), ..Default::default() }
     }
     // Left click.
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -89,7 +89,7 @@ impl ksni::Tray for Tray {
         use ksni::menu::StandardItem;
         vec![
             StandardItem {
-                label: "Show ForeverAnvil".into(),
+                label: "Show TuxForge".into(),
                 activate: Box::new(|t: &mut Self| show(&t.app)),
                 ..Default::default()
             }

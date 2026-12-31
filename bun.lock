@@ -2,7 +2,7 @@
   "lockfileVersion": 1,
   "workspaces": {
     "": {
-      "name": "foreveranvil",
+      "name": "tuxforge",
       "dependencies": {
         "@tauri-apps/api": "^2",
         "lucide-react": "^0.525.0",

@@ -68,7 +68,7 @@ pub fn icons(base: &Path, args: &Value) -> Result<Value> {
 #[test]
 #[ignore]
 fn live_icons() -> Result<()> {
-    let base = PathBuf::from(std::env::var("FOREVERANVIL_GAME")?);
+    let base = PathBuf::from(std::env::var("TUXFORGE_GAME")?);
     let cache = tempfile::tempdir()?;
     std::env::set_var("XDG_CACHE_HOME", cache.path());
     // The question mark, Thorium Bar, Hearthstone; and one that doesn't exist.

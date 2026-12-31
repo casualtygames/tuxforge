@@ -231,7 +231,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 fn reads_saved_variables() -> Result<()> {
     // As the game writes them.
     let text = r#"
-ForeverAnvilDB = {
+TuxForgeDB = {
 ["characters"] = {
 ["Jaina-Forever"] = {
 ["name"] = "Jaina",
@@ -255,14 +255,14 @@ ForeverAnvilDB = {
 Other = nil
 "#;
     let v = parse(text)?;
-    let c = &v["ForeverAnvilDB"]["characters"]["Jaina-Forever"];
+    let c = &v["TuxForgeDB"]["characters"]["Jaina-Forever"];
     assert_eq!(c["name"], "Jaina");
     assert_eq!(c["level"], 25);
     assert_eq!(c["specs"]["1"]["105933"], 5);
     assert!(c["specs"]["2"].as_object().unwrap().is_empty());
     assert_eq!(c["note"], "say \"hi\"\\ \u{fffd}t\n");
-    assert_eq!(v["ForeverAnvilDB"]["minimapAngle"], -12.5);
-    assert_eq!(v["ForeverAnvilDB"]["hidden"], false);
+    assert_eq!(v["TuxForgeDB"]["minimapAngle"], -12.5);
+    assert_eq!(v["TuxForgeDB"]["hidden"], false);
     assert!(v["Other"].is_null());
     // Code is never run: anything but literals is refused.
     assert!(parse("X = os.execute('rm -rf /')").is_err());

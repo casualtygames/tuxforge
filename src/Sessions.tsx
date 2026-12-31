@@ -545,7 +545,7 @@ export function Sessions({ enabled }: { enabled: boolean }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <p>
-          A recap of each time you play, recorded by the ForeverAnvil addon. It
+          A recap of each time you play, recorded by the TuxForge addon. It
           appears here after you log out or type /reload.
         </p>
         <div className="flex items-center gap-2">

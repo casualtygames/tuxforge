@@ -1,9 +1,10 @@
-//! The app was called ForeverForge until 1.8.0. This moves what that name
-//! kept on disk to the new name the first time ForeverAnvil runs, so nothing
-//! is lost: window and tray settings, saved builds and other web storage,
-//! the cache, and the backups folder beside AddOns. Each move is a rename
-//! that only happens when the new place doesn't exist yet, so it runs once
-//! and never overwrites anything.
+//! The app was called ForeverForge until 1.8.0 and ForeverAnvil in 1.8.0.
+//! This moves what those names kept on disk to the current name the first
+//! time TuxForge runs, so nothing is lost: window and tray settings, saved
+//! builds and other web storage, the cache, and the backups folder beside
+//! AddOns. Each move is a rename that only happens when the new place
+//! doesn't exist yet, so it runs once and never overwrites anything. The
+//! newer old name is tried first.
 //!
 //! Other old names are still read where they're used: addon links
 //! (`local::link_file`), the in-game addon and its saved data (`ingame`),
@@ -11,10 +12,10 @@
 //! lists (`addonlist`).
 use super::*;
 
-pub const ID: &str = "io.foreveranvil.desktop";
-pub const OLD_ID: &str = "io.foreverforge.desktop";
-pub const OLD_CACHE: &str = "foreverforge";
-pub const OLD_HISTORY: &str = ".foreverforge";
+pub const ID: &str = "io.tuxforge.desktop";
+pub const OLD_IDS: [&str; 2] = ["io.foreveranvil.desktop", "io.foreverforge.desktop"];
+pub const OLD_CACHES: [&str; 2] = ["foreveranvil", "foreverforge"];
+pub const OLD_HISTORIES: [&str; 2] = [".foreveranvil", ".foreverforge"];
 
 /// Renames `old` to `new` if `old` is a real folder and `new` is absent.
 pub fn adopt(old: &Path, new: &Path) {
@@ -38,11 +39,15 @@ fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
 pub fn home() {
     for (var, fallback) in [("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share")] {
         if let Some(dir) = xdg(var, fallback) {
-            adopt(&dir.join(OLD_ID), &dir.join(ID));
+            for old in OLD_IDS {
+                adopt(&dir.join(old), &dir.join(ID));
+            }
         }
     }
     if let (Some(dir), Some(new)) = (xdg("XDG_CACHE_HOME", ".cache"), talents::cache_dir()) {
-        adopt(&dir.join(OLD_CACHE), &new);
+        for old in OLD_CACHES {
+            adopt(&dir.join(old), &new);
+        }
     }
 }
 

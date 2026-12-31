@@ -563,8 +563,8 @@ export function Talents({ enabled }: { enabled: boolean }) {
         </label>
         <span className="text-xs text-zinc-400">
           {ingame
-            ? "The ForeverAnvil addon shows your next talent for the build your active spec follows. Its panel appears while you have a point to spend. In the talent window the next talent glows blue when you can take it and grey until then, and a list beside it shows every talent still to take. After changing a build, type /reload in game. /fanvil or the minimap button turns the panel on or off."
-            : "Adds a small ForeverAnvil addon that shows your next talent while you level."}
+            ? "The TuxForge addon shows your next talent for the build your active spec follows. Its panel appears while you have a point to spend. In the talent window the next talent glows blue when you can take it and grey until then, and a list beside it shows every talent still to take. After changing a build, type /reload in game. /tux or the minimap button turns the panel on or off."
+            : "Adds a small TuxForge addon that shows your next talent while you level."}
         </span>
         {ingameError && (
           <span className="text-xs text-orange-300">{ingameError}</span>
@@ -689,7 +689,7 @@ export function Talents({ enabled }: { enabled: boolean }) {
         <label className="flex-1">
           <input
             className="text-xs"
-            placeholder="Paste a build: an Icy Veins, Talents Forever or ForeverTalent link, an in-game v9_ code or a ForeverAnvil code"
+            placeholder="Paste a build: an Icy Veins, Talents Forever or ForeverTalent link, an in-game v9_ code or a TuxForge code"
             value={importing}
             onChange={(e) => setImporting(e.target.value)}
           />

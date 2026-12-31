@@ -6,21 +6,25 @@ use game::Fit;
 pub fn secret(value: Option<String>) -> Result<String> {
     let lookup = value.is_none();
     if value.as_deref() == Some("") {
-        // Removing the key removes one saved before the rename too.
-        let _ = keyring(Some(String::new()), legacy::OLD_ID);
+        // Removing the key removes ones saved under earlier names too.
+        for old in legacy::OLD_IDS {
+            let _ = keyring(Some(String::new()), old);
+        }
     }
     let found = keyring(value, legacy::ID);
     if !lookup || found.as_ref().is_ok_and(|k| !k.is_empty()) {
         return found;
     }
-    // A key saved before the rename: keep it under the new name too.
-    match keyring(None, legacy::OLD_ID) {
-        Ok(old) if !old.is_empty() => {
-            let _ = keyring(Some(old.clone()), legacy::ID);
-            Ok(old)
+    // A key saved under an earlier name: keep it under the current one too.
+    for old in legacy::OLD_IDS {
+        if let Ok(key) = keyring(None, old) {
+            if !key.is_empty() {
+                let _ = keyring(Some(key.clone()), legacy::ID);
+                return Ok(key);
+            }
         }
-        _ => found,
     }
+    found
 }
 fn keyring(value: Option<String>, app: &str) -> Result<String> {
     let mut c = host_command("/usr/bin/secret-tool");
@@ -32,7 +36,7 @@ fn keyring(value: Option<String>, app: &str) -> Result<String> {
             c.arg("clear");
         }
         Some(_) => {
-            c.args(["store", "--label=ForeverAnvil CurseForge API"]);
+            c.args(["store", "--label=TuxForge CurseForge API"]);
         }
     }
     let mut child = c
@@ -122,7 +126,7 @@ impl Channel {
         [Self::Stable, Self::Beta, Self::Alpha].get(t.as_u64()?.checked_sub(1)? as usize).copied()
     }
 }
-/// Per-project channels chosen by the user, in .foreveranvil/channels.json.
+/// Per-project channels chosen by the user, in .tuxforge/channels.json.
 pub fn channels(base: &Path) -> BTreeMap<u64, Channel> {
     let text = fs::read_to_string(history(base).join("channels.json")).unwrap_or_default();
     serde_json::from_str::<BTreeMap<String, String>>(&text)
