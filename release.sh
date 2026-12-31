@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds, signs and publishes a ForeverAnvil AppImage release on Codeberg and
-# downloads.casualty.games, where the app updates from.
+# Builds, signs and publishes a ForeverAnvil AppImage release on Codeberg,
+# GitHub and downloads.casualty.games, where the app updates from.
 #
 #   bash release.sh 0.2.0 [notes.md]
 #
@@ -110,6 +110,9 @@ echo "Published https://codeberg.org/$repo/releases/tag/v$version"
 
 # Failures from here on leave the release itself as it is.
 warn() { echo "release: $*" >&2; }
+# GitHub hosts every release too.
+bash github-release.sh "$version" "$work/notes" "$work/$asset" "$work/$asset.sig" ||
+    warn "the GitHub release failed; run: bash github-release.sh $version <notes> <AppImage> <signature>"
 # Every version is also kept on downloads.casualty.games (R2), where the
 # website's download comes from.
 bash site/downloads.sh "$version" "$work/$asset" "$work/$asset.sig" "$work/notes" ||

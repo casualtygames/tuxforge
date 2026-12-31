@@ -4,7 +4,7 @@ The details behind each feature, for the curious and for development. For an ove
 
 ## Requirements
 
-Download `ForeverAnvil-<version>-x86_64.AppImage` from [the releases page](https://codeberg.org/casualty/forever-anvil/releases), then open it with Gear Lever, or make it executable and run it. FUSE is needed to run AppImages. The AppImage bundles GTK and WebKitGTK. Only the optional official API mode needs secret-tool and a working Secret Service provider.
+Download `ForeverAnvil-<version>-x86_64.AppImage` from [the releases page](https://github.com/thomasdye/forever-anvil/releases), then open it with Gear Lever, or make it executable and run it. FUSE is needed to run AppImages. The AppImage bundles GTK and WebKitGTK. Only the optional official API mode needs secret-tool and a working Secret Service provider.
 
 ## First use
 
@@ -107,12 +107,14 @@ Write player-facing notes under `## Unreleased` in `CHANGELOG.md` as you go. To 
 
 - The signing key at `~/.config/foreveranvil-release/signing.pem`. Keep a backup somewhere safe. Without it, installed copies will refuse every future release until the public key in the app is changed and installed by hand.
 - A Codeberg access token with `write:repository`, either in `CODEBERG_TOKEN` or stored with `secret-tool store --label="ForeverAnvil releases" service codeberg.org purpose foreveranvil-release`.
+- A GitHub fine-grained token for `thomasdye/forever-anvil` with Contents read and write, either in `GITHUB_TOKEN` or stored with `secret-tool store --label="ForeverAnvil GitHub releases" service github.com purpose foreveranvil-release`.
 
-After publishing on Codeberg, `release.sh` does three more things. A failure in any of them leaves the release as it is and says what to rerun.
+After publishing on Codeberg, `release.sh` does four more things. A failure in any of them leaves the release as it is and says what to rerun.
 
-1. **Uploads to R2.** `site/downloads.sh` uploads the AppImage and its signature to the Cloudflare R2 bucket `foreveranvil`, under `foreveranvil/`, served at `downloads.casualty.games/foreveranvil/`, and rewrites `latest.json` there (version, date, links, size, SHA-256 and notes). Every version is kept on R2; those from before the rename stay under `foreverforge/`.
-2. **Clears old Codeberg files.** Codeberg gives each account limited storage and every AppImage is about 100 MB, so only the newest 5 releases keep their files there. Older releases keep their notes and tags. Installs from before the rename (1.7.2 and older) update from Codeberg's latest release and look for `ForeverForge-<version>-x86_64.AppImage`, so the newest release also carries a copy under that name; older releases lose theirs.
-3. **Updates the website.** `site/deploy.sh` fills `site/foreveranvil.html` from `latest.json`, adds the README screenshots and deploys to the Cloudflare Pages project `casualty-games` with Wrangler, at [casualty.games/foreveranvil](https://casualty.games/foreveranvil/). `casualty.games/foreveranvil/download` always redirects to the newest AppImage on R2. Run the script alone to update the site without a release.
+1. **Publishes on GitHub.** `github-release.sh` creates the same release on GitHub, with the AppImage and its signature. GitHub keeps every release's files.
+2. **Uploads to R2.** `site/downloads.sh` uploads the AppImage and its signature to the Cloudflare R2 bucket `foreveranvil`, under `foreveranvil/`, served at `downloads.casualty.games/foreveranvil/`, and rewrites `latest.json` there (version, date, links, size, SHA-256 and notes). Every version is kept on R2; those from before the rename stay under `foreverforge/`.
+3. **Clears old Codeberg files.** Codeberg gives each account limited storage and every AppImage is about 100 MB, so only the newest 5 releases keep their files there. Older releases keep their notes and tags. Installs from before the rename (1.7.2 and older) update from Codeberg's latest release and look for `ForeverForge-<version>-x86_64.AppImage`, so the newest release also carries a copy under that name; older releases lose theirs.
+4. **Updates the website.** `site/deploy.sh` fills `site/foreveranvil.html` from `latest.json`, adds the README screenshots and deploys to the Cloudflare Pages project `casualty-games` with Wrangler, at [casualty.games/foreveranvil](https://casualty.games/foreveranvil/). `casualty.games/foreveranvil/download` always redirects to the newest AppImage on R2. Run the script alone to update the site without a release.
 
 Both scripts need a Cloudflare API token with DNS edit and Zone read on casualty.games, and Cloudflare Pages edit and Workers R2 Storage edit on the account. It's read from `CLOUDFLARE_API_TOKEN` or from the keyring, stored with `secret-tool store --label="Cloudflare ForeverAnvil" service cloudflare.com purpose foreveranvil`. Wrangler runs on Bun (`bunx --bun`), as it needs a newer Node than some systems have.
 
