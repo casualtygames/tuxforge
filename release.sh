@@ -95,4 +95,6 @@ for f in "$asset" "$asset.sig"; do
         die "uploading $f failed; finish the release at https://codeberg.org/$repo/releases"
 done
 echo "Published https://codeberg.org/$repo/releases/tag/v$version"
+# The website shows the latest release. A failure here leaves the release as it is.
+bash site/deploy.sh || echo "release: the website wasn't updated; run bash site/deploy.sh" >&2
 echo "Install it here with Gear Lever, or: bash install-user.sh"

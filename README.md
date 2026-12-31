@@ -2,7 +2,7 @@
 
 An addon manager and talent planner for **WoW Forever** on Linux.
 
-**[Download the latest release](https://codeberg.org/casualty/forever-forge/releases)**: grab `ForeverForge-<version>-x86_64.AppImage` and open it with Gear Lever, or make it executable and run it.
+**[Website](https://casualty.games/foreverforge/)** · **[Download the latest release](https://codeberg.org/casualty/forever-forge/releases)**: grab `ForeverForge-<version>-x86_64.AppImage` and open it with Gear Lever, or make it executable and run it.
 
 ![The next talent of your build glowing in the game's talent window](docs/screenshots/in-game-talents.jpg)
 
