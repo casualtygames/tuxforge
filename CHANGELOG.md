@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.7.1
+
 - Fixed: backup sizes over a gigabyte showed as "1.1BB". Sizes now read like 3.2 MB or 1.1 GB.
 
 ## 1.7.0
