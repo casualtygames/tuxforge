@@ -38,13 +38,13 @@ curl -fsS -H 'Cache-Control: no-cache' "https://downloads.casualty.games/forever
 
 out=$work/dist
 mkdir -p "$out/foreverforge/img"
-cp site/site.css "$out/foreverforge/"
+cp site/site.css site/og.png "$out/foreverforge/"
 cp public/forge.png "$out/foreverforge/"
 cp docs/screenshots/* "$out/foreverforge/img/"
 # casualty.games itself has nothing else yet. /foreverforge/download is a
 # link to the newest AppImage that never changes.
 {
-    printf '/ /foreverforge/ 302\n'
+    printf '/ /foreverforge/ 301\n'
     printf '/foreverforge/download %s 302\n' "$(jq -r .appimage "$work/release.json")"
 } > "$out/_redirects"
 python3 - "$work/release.json" site/foreverforge.html "$out/foreverforge/index.html" <<'EOF'
@@ -65,12 +65,26 @@ for key, value in {
     "DOWNLOAD": "/foreverforge/download",
     "SIZE": f'{release["size"] / 1048576:.0f} MB',
     "DATE": date,
+    "DATE_ISO": release["date"][:10],
+    "DOWNLOAD_URL": html.escape(release["appimage"]),
     "NOTES": notes,
 }.items():
     page = page.replace("{{" + key + "}}", value)
 assert "{{" not in page, "unfilled placeholder"
 open(sys.argv[3], "w").write(page)
 EOF
+
+# For search engines: everything may be crawled, and the sitemap lists the page.
+printf 'User-agent: *\nAllow: /\n\nSitemap: https://%s/sitemap.xml\n' "$zone_name" > "$out/robots.txt"
+cat > "$out/sitemap.xml" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://$zone_name/foreverforge/</loc>
+    <lastmod>$(jq -r '.date[0:10]' "$work/release.json")</lastmod>
+  </url>
+</urlset>
+XML
 
 # The Pages project, once.
 if ! api "$cf/accounts/$account/pages/projects/$project" >/dev/null 2>&1; then

@@ -3,17 +3,44 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ForeverForge: addon manager and talent planner for WoW Forever on Linux</title>
+    <title>ForeverForge: WoW Forever addon manager and talent planner for Linux</title>
     <meta
       name="description"
-      content="Keep your WoW Forever addons up to date, plan talents, follow your build in game, and see every character and play session. A native Linux app."
+      content="Free WoW Forever addon manager for Linux. Install and update addons from CurseForge in one click, plan talents on the real Forever trees, follow your build in game, and track every character. Works with Steam and Proton."
     />
-    <meta property="og:title" content="ForeverForge" />
+    <link rel="canonical" href="https://casualty.games/foreverforge/" />
+    <meta name="theme-color" content="#101115" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ForeverForge" />
+    <meta property="og:url" content="https://casualty.games/foreverforge/" />
+    <meta property="og:title" content="ForeverForge: WoW Forever addon manager for Linux" />
     <meta
       property="og:description"
-      content="Addon manager, talent planner and character tracker for WoW Forever on Linux."
+      content="Update every addon in one click, plan talents, follow your build in game and recap every play session. Free, for Linux."
     />
-    <meta property="og:image" content="https://casualty.games/foreverforge/img/my-addons.png" />
+    <meta property="og:image" content="https://casualty.games/foreverforge/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ForeverForge: the WoW Forever addon manager for Linux" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "ForeverForge",
+        "description": "Addon manager, talent planner and character tracker for WoW Forever on Linux.",
+        "url": "https://casualty.games/foreverforge/",
+        "applicationCategory": "GameApplication",
+        "applicationSubCategory": "Addon manager",
+        "operatingSystem": "Linux",
+        "softwareVersion": "{{VERSION}}",
+        "datePublished": "{{DATE_ISO}}",
+        "downloadUrl": "{{DOWNLOAD_URL}}",
+        "fileSize": "{{SIZE}}",
+        "screenshot": "https://casualty.games/foreverforge/img/my-addons.png",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
     <link rel="icon" href="forge.png" type="image/png" />
     <link rel="stylesheet" href="site.css" />
   </head>
@@ -35,11 +62,12 @@
     <main>
       <section class="hero">
         <div class="hero-text">
-          <p class="eyebrow">For WoW Forever · Linux</p>
-          <h1>Your addons, talents and characters, in one app.</h1>
+          <p class="eyebrow">Free · Linux · Steam and Proton</p>
+          <h1>The WoW Forever addon manager and talent planner for Linux.</h1>
           <p class="lede">
-            ForeverForge keeps your WoW Forever addons up to date, plans your talents on the real Forever
-            trees, follows your build in game, and recaps every character and play session.
+            Install and update WoW Forever addons from CurseForge in one click, plan your talents on the
+            real Forever trees, follow your build in game, and recap every character and play session.
+            It finds your game in Steam and Proton on its own.
           </p>
           <div class="cta">
             <a class="button primary" href="{{DOWNLOAD}}">
@@ -48,7 +76,7 @@
             </a>
             <a class="button" href="https://codeberg.org/casualty/forever-forge">Source on Codeberg</a>
           </div>
-          <p class="fine">AppImage for x86_64 Linux · {{SIZE}} · released {{DATE}} · free and open source</p>
+          <p class="fine">AppImage for x86_64 Linux · {{SIZE}} · released {{DATE}} · free, with the source on Codeberg</p>
         </div>
         <figure class="hero-shot">
           <img src="img/in-game-talents.jpg" alt="Your next talent glowing in the game's talent window, with the rest of your build listed beside it" />
@@ -57,7 +85,7 @@
       </section>
 
       <section id="features">
-        <h2>What it does</h2>
+        <h2>Everything for WoW Forever on Linux</h2>
         <div class="grid">
           <article><h3>Keep addons up to date</h3><p>Check every addon in one click and update them all at once. Every update is backed up first, so you can undo it.</p></article>
           <article><h3>Find new addons</h3><p>Search Forever addons, see what's inside before installing, and install with one click. Missing dependencies are found for you.</p></article>
