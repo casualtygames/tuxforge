@@ -52,7 +52,11 @@ pub fn unpack(bytes: &[u8], dest: &Path, owner: &str) -> Result<()> {
     Ok(())
 }
 pub fn history(base: &Path) -> PathBuf {
-    base.parent().unwrap().join(".foreverforge")
+    let interface = base.parent().unwrap();
+    let h = interface.join(".foreveranvil");
+    // Backups made before the rename.
+    legacy::adopt(&interface.join(legacy::OLD_HISTORY), &h);
+    h
 }
 /// Total bytes of the files under `p`. Symlinks are counted as links, never
 /// followed, so a link out of the backup can't inflate or escape the count.

@@ -1,6 +1,6 @@
 {
-  "productName": "ForeverForge",
-  "identifier": "io.foreverforge.desktop",
+  "productName": "ForeverAnvil",
+  "identifier": "io.foreveranvil.desktop",
   "version": "1.7.2",
   "build": {
     "frontendDist": "../dist",
@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "ForeverForge",
+        "title": "ForeverAnvil",
         "width": 1100,
         "height": 730,
         "minWidth": 880,

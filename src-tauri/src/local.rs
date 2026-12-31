@@ -20,7 +20,7 @@ pub struct Addon {
     pub outdated: bool,
     pub camelot: Option<bool>,
     pub project: Option<u64>,
-    /// The project comes from a link the user made (a .foreverforge.json
+    /// The project comes from a link the user made (a .foreveranvil.json
     /// holding just an ID), not from the TOC or a managed bundle.
     pub linked: bool,
     pub contract: Option<String>,
@@ -28,6 +28,19 @@ pub struct Addon {
     /// When the folder last changed (ms), roughly when it was installed or
     /// updated, for sorting.
     pub modified: u64,
+}
+/// The file in an addon folder holding its CurseForge link or bundle.
+pub const LINK: &str = ".foreveranvil.json";
+/// The link file in `dir`: before the rename it was `.foreverforge.json`,
+/// which is still read until an update writes the new one.
+pub fn link_file(dir: &Path) -> PathBuf {
+    let new = dir.join(LINK);
+    let old = dir.join(".foreverforge.json");
+    if new.symlink_metadata().is_err() && old.symlink_metadata().is_ok() {
+        old
+    } else {
+        new
+    }
 }
 pub fn safe(s: &str) -> bool {
     !s.is_empty()
@@ -191,7 +204,7 @@ pub fn inspect(base: &Path, name: &str) -> Result<Addon> {
             Some(n)
         }
         None => expected.or_else(|| {
-            let p = dir.join(".foreverforge.json");
+            let p = link_file(&dir);
             if p.symlink_metadata()
                 .is_ok_and(|m| m.is_file() && m.len() < 64)
             {
@@ -201,7 +214,7 @@ pub fn inspect(base: &Path, name: &str) -> Result<Addon> {
             }
         }),
     };
-    let marker = dir.join(".foreverforge.json");
+    let marker = link_file(&dir);
     let bundle: Option<Bundle> = if marker
         .symlink_metadata()
         .is_ok_and(|m| m.is_file() && m.len() <= 65536)

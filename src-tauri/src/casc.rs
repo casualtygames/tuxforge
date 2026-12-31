@@ -1,5 +1,5 @@
 //! Read-only access to the game's local data storage (CASC) and its database
-//! tables (WDC5 DB2). ForeverForge only reads these files; it never writes to
+//! tables (WDC5 DB2). ForeverAnvil only reads these files; it never writes to
 //! the game folder or touches the running game.
 //!
 //! Lookup chain: .build.info -> build config -> encoding (content key to

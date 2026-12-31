@@ -4,6 +4,25 @@ use sha1::{Digest, Sha1};
 use std::process::Stdio;
 use game::Fit;
 pub fn secret(value: Option<String>) -> Result<String> {
+    let lookup = value.is_none();
+    if value.as_deref() == Some("") {
+        // Removing the key removes one saved before the rename too.
+        let _ = keyring(Some(String::new()), legacy::OLD_ID);
+    }
+    let found = keyring(value, legacy::ID);
+    if !lookup || found.as_ref().is_ok_and(|k| !k.is_empty()) {
+        return found;
+    }
+    // A key saved before the rename: keep it under the new name too.
+    match keyring(None, legacy::OLD_ID) {
+        Ok(old) if !old.is_empty() => {
+            let _ = keyring(Some(old.clone()), legacy::ID);
+            Ok(old)
+        }
+        _ => found,
+    }
+}
+fn keyring(value: Option<String>, app: &str) -> Result<String> {
     let mut c = host_command("/usr/bin/secret-tool");
     match &value {
         None => {
@@ -13,13 +32,13 @@ pub fn secret(value: Option<String>) -> Result<String> {
             c.arg("clear");
         }
         Some(_) => {
-            c.args(["store", "--label=ForeverForge CurseForge API"]);
+            c.args(["store", "--label=ForeverAnvil CurseForge API"]);
         }
     }
     let mut child = c
         .args([
             "application",
-            "io.foreverforge.desktop",
+            app,
             "service",
             "curseforge",
         ])
@@ -103,7 +122,7 @@ impl Channel {
         [Self::Stable, Self::Beta, Self::Alpha].get(t.as_u64()?.checked_sub(1)? as usize).copied()
     }
 }
-/// Per-project channels chosen by the user, in .foreverforge/channels.json.
+/// Per-project channels chosen by the user, in .foreveranvil/channels.json.
 pub fn channels(base: &Path) -> BTreeMap<u64, Channel> {
     let text = fs::read_to_string(history(base).join("channels.json")).unwrap_or_default();
     serde_json::from_str::<BTreeMap<String, String>>(&text)
@@ -800,7 +819,7 @@ pub(super) fn inspect_release(
     for name in &folders {
         fs::rename(raw.path().join(name), dest.join(name))?;
         if managed || primary.project.is_none() {
-            let marker = fs::File::create_new(dest.join(name).join(".foreverforge.json"))?;
+            let marker = fs::File::create_new(dest.join(name).join(LINK))?;
             if managed {
                 serde_json::to_writer(marker, &bundle)?
             } else {

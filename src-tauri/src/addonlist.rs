@@ -1,11 +1,13 @@
 //! Exporting the installed addons as a list, and installing from one.
 //!
-//! The list is JSON: {"format":"foreverforge-addons","version":1,"game":
+//! The list is JSON: {"format":"foreveranvil-addons","version":1,"game":
 //! "1.60.1","addons":[{"name","project","folders"}],"unmapped":[names]}.
 //! Imports go through the same review and verified install as Discover.
 use super::*;
 
-const FORMAT: &str = "foreverforge-addons";
+const FORMAT: &str = "foreveranvil-addons";
+/// Lists exported before the rename.
+const OLD_FORMAT: &str = "foreverforge-addons";
 
 /// The user's Downloads folder, falling back to home.
 fn downloads() -> PathBuf {
@@ -69,8 +71,8 @@ pub fn export(base: &Path) -> Result<Value> {
     let dir = downloads();
     for n in 1..100 {
         let name = match n {
-            1 => format!("ForeverForge-addons-{}.json", today()),
-            _ => format!("ForeverForge-addons-{}-{n}.json", today()),
+            1 => format!("ForeverAnvil-addons-{}.json", today()),
+            _ => format!("ForeverAnvil-addons-{}-{n}.json", today()),
         };
         let path = dir.join(name);
         match fs::File::create_new(&path) {
@@ -87,9 +89,9 @@ pub fn export(base: &Path) -> Result<Value> {
 /// Projects from an exported list, checked for shape.
 fn parse(text: &str) -> Result<Vec<(u64, String)>> {
     ensure!(text.len() <= 1 << 20, "Addon list too large");
-    let v: Value = serde_json::from_str(text).context("Not a ForeverForge addon list")?;
-    ensure!(v["format"] == FORMAT, "Not a ForeverForge addon list");
-    ensure!(v["version"] == 1, "This addon list needs a newer ForeverForge");
+    let v: Value = serde_json::from_str(text).context("Not a ForeverAnvil addon list")?;
+    ensure!(v["format"] == FORMAT || v["format"] == OLD_FORMAT, "Not a ForeverAnvil addon list");
+    ensure!(v["version"] == 1, "This addon list needs a newer ForeverAnvil");
     let mut out: Vec<(u64, String)> = vec![];
     for a in v["addons"].as_array().context("Addon list has no addons")? {
         let id = a["project"].as_u64().context("Addon list entry without a project")?;
@@ -231,8 +233,10 @@ fn round_trip() -> Result<()> {
     assert_eq!(v["unmapped"], json!(["Loose"]));
     assert_eq!(parse(&v.to_string())?, vec![(55, "Tagged".to_string())]);
     assert!(parse("{}").is_err());
-    assert!(parse(r#"{"format":"foreverforge-addons","version":2,"addons":[]}"#).is_err());
-    assert!(parse(r#"{"format":"foreverforge-addons","version":1,"addons":[{"name":"x"}]}"#).is_err());
+    let old = r#"{"format":"foreverforge-addons","version":1,"addons":[{"name":"x","project":7}]}"#;
+    assert_eq!(parse(old)?, vec![(7, "x".to_string())]);
+    assert!(parse(r#"{"format":"foreveranvil-addons","version":2,"addons":[]}"#).is_err());
+    assert!(parse(r#"{"format":"foreveranvil-addons","version":1,"addons":[{"name":"x"}]}"#).is_err());
     Ok(())
 }
 #[cfg(test)]

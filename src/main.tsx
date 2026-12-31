@@ -657,7 +657,7 @@ function App() {
       <aside className="sticky top-0 flex flex-col h-screen overflow-y-auto p-4 w-[205px] shrink-0">
         <div className="flex items-center gap-2 px-2 mt-3 mb-12 text-lg font-bold">
           <img src="/forge.png" width="31" />
-          ForeverForge
+          ForeverAnvil
         </div>
         <small className="px-3 mb-3">Workspace</small>
         {sidebar.map((i) => {
@@ -1428,7 +1428,7 @@ function App() {
               {(
                 [
                   [true, "Minimize to the tray"],
-                  [false, "Quit ForeverForge"],
+                  [false, "Quit ForeverAnvil"],
                 ] as const
               ).map(([on, label]) => (
                 <label
@@ -1451,8 +1451,8 @@ function App() {
               ))}
               <p className="mt-2">
                 {tray && !tray.available
-                  ? "Your desktop has no system tray, so closing the window quits ForeverForge."
-                  : "In the tray, ForeverForge keeps running: use its tray icon's menu to show the window again or quit."}
+                  ? "Your desktop has no system tray, so closing the window quits ForeverAnvil."
+                  : "In the tray, ForeverAnvil keeps running: use its tray icon's menu to show the window again or quit."}
               </p>
             </section>
             <section className="panel p-6 mb-5">
@@ -1470,7 +1470,7 @@ function App() {
                     chooseAutoCheck(e.target.checked);
                   }}
                 />
-                Check for updates when ForeverForge opens
+                Check for updates when ForeverAnvil opens
               </label>
               <p className="mt-2">
                 Only checks. Nothing is installed until you choose Update.
@@ -1497,7 +1497,7 @@ function App() {
                 </select>
               </div>
               <p className="mt-2">
-                Runs when ForeverForge opens. Covers addon and saved-settings
+                Runs when ForeverAnvil opens. Covers addon and saved-settings
                 backups, always keeping your newest settings backup. Deleted
                 backups can't be restored.
               </p>

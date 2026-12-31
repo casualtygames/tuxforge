@@ -9,12 +9,12 @@ type Release = {
   notes: string;
   url?: string;
 };
-// Codeberg is asked at most this often on startup; the answer is cached.
+// The download site is asked at most this often on startup; the answer is cached.
 const EVERY = 6 * 60 * 60 * 1000;
 const call = <T,>(action: string) =>
   invoke<T>("execute", { action, args: null, progress: new Channel() });
 
-/** Checks Codeberg for a newer ForeverForge and installs it on request. */
+/** Checks the download site for a newer ForeverAnvil and installs it on request. */
 export function useAppUpdate() {
   const [version, setVersion] = useState(""),
     [release, setRelease] = useState<Release>(),
@@ -90,7 +90,7 @@ function UpdateNotice({ u }: { u: Update }) {
       {u.state === "installed" ? (
         <div className="flex items-center justify-between gap-4">
           <p className="text-zinc-200">
-            ForeverForge {u.release?.latest} is installed. Restart to use it.
+            ForeverAnvil {u.release?.latest} is installed. Restart to use it.
           </p>
           <button className="primary" onClick={() => call("restart")}>
             <RotateCw />
@@ -101,7 +101,7 @@ function UpdateNotice({ u }: { u: Update }) {
         <>
           <div className="flex items-center justify-between gap-4">
             <p className="text-zinc-200">
-              ForeverForge {u.release?.latest} is available. You have{" "}
+              ForeverAnvil {u.release?.latest} is available. You have{" "}
               {u.version}.
             </p>
             <div className="flex gap-2 shrink-0">
@@ -143,7 +143,7 @@ export function AppUpdateBanner({ u }: { u: Update }) {
 export function AppUpdateSettings({ u }: { u: Update }) {
   return (
     <section className="panel p-6 mt-5">
-      <h2>ForeverForge</h2>
+      <h2>ForeverAnvil</h2>
       <p className="mt-2">
         Version {u.version || "…"}
         {u.release &&
@@ -158,11 +158,11 @@ export function AppUpdateSettings({ u }: { u: Update }) {
           checked={u.auto}
           onChange={(e) => u.chooseAuto(e.target.checked)}
         />
-        Check for ForeverForge updates when the app opens
+        Check for ForeverAnvil updates when the app opens
       </label>
       <p className="mt-2">
-        Updates come from signed releases on Codeberg. When on, the app asks at
-        most every 6 hours.
+        Updates come from signed releases on casualty.games. When on, the app
+        asks at most every 6 hours.
       </p>
       <button className="mt-3" disabled={u.state !== "idle"} onClick={u.check}>
         <RefreshCw className={u.state === "checking" ? "animate-spin" : ""} />

@@ -6,6 +6,11 @@ developers.
 
 ## Unreleased
 
+- **ForeverForge is now ForeverAnvil.** A popular WoW Forever addon on CurseForge is also called ForeverForge, and the two even used the same addon folder. Nothing else changes: your settings, saved builds, backups, API key, addon links, characters and session history all carry over by themselves the first time ForeverAnvil opens.
+- The in-game addon is now called ForeverAnvil too, and replaces the old one by itself, keeping your builds. Type `/fa` in game; `/ff` still works. A ForeverForge addon you installed from CurseForge is never touched.
+- The website moved to [casualty.games/foreveranvil](https://casualty.games/foreveranvil/). Old links still work.
+- App updates now come from downloads.casualty.games, still signed with the same key.
+
 ## 1.7.2
 
 - Fixed: after reopening ForeverForge, My addons said "Checked 33 min ago" but listed every addon as Not checked when "Check for updates when ForeverForge opens" was off. The last check's results now come back every time.

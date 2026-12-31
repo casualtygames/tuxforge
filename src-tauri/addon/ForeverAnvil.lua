@@ -1,8 +1,8 @@
--- ForeverForge: follow the talent build chosen in the ForeverForge app.
+-- ForeverAnvil: follow the talent build chosen in the ForeverAnvil app.
 -- The app writes the plan to Build.lua; this file only reads your talents
 -- and shows what to take next. It never learns or changes talents itself.
 
-local plan -- the build this character follows in its active spec, from ForeverForgeBuilds
+local plan -- the build this character follows in its active spec, from ForeverAnvilBuilds
 local planSpec = 1 -- which talents it's for: 1 the game's Primary, 2 its Secondary
 local upcomingPoint -- the next planned point, whether or not it can be taken yet
 local canSpend = false -- the panel only shows while this is true
@@ -15,9 +15,9 @@ local schedule -- recounts shortly after a change
 local SHOWN = 4 -- upcoming points listed
 local FIRST_LEVEL = 10
 
-ForeverForgeDB = ForeverForgeDB or {}
+ForeverAnvilDB = ForeverAnvilDB or {}
 
-local frame = CreateFrame("Frame", "ForeverForgeFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+local frame = CreateFrame("Frame", "ForeverAnvilFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 frame:SetSize(280, 60)
 frame:SetFrameStrata("MEDIUM")
 frame:SetClampedToScreen(true)
@@ -118,7 +118,7 @@ warning:SetJustifyH("LEFT")
 
 local function place()
   frame:ClearAllPoints()
-  local p = ForeverForgeDB.point
+  local p = ForeverAnvilDB.point
   if p then
     frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
   else
@@ -127,12 +127,12 @@ local function place()
 end
 
 frame:SetScript("OnDragStart", function(self)
-  if not ForeverForgeDB.locked then self:StartMoving() end
+  if not ForeverAnvilDB.locked then self:StartMoving() end
 end)
 frame:SetScript("OnDragStop", function(self)
   self:StopMovingOrSizing()
   local point, _, relative, x, y = self:GetPoint()
-  ForeverForgeDB.point = { point, relative, x, y }
+  ForeverAnvilDB.point = { point, relative, x, y }
 end)
 
 -- Purchased ranks per talent node, and points spent in all, from the
@@ -195,7 +195,7 @@ end
 -- The build for this character's active spec: its own choice in the app,
 -- or else its class's.
 local function choosePlan(classID)
-  local data = ForeverForgeBuilds
+  local data = ForeverAnvilBuilds
   local spec = activeSpec()
   if not (data and data.plans) then return nil, spec end
   local mine = data.characters and data.characters[characterKey() or ""]
@@ -303,7 +303,7 @@ local function scanBank()
 end
 
 -- Each item's tooltip as the game shows it, read once from a hidden
--- tooltip and shared by all characters: ForeverForgeDB.items[id] =
+-- tooltip and shared by all characters: ForeverAnvilDB.items[id] =
 -- { v = sell price in copper, lines = { { t = left text, c = colour,
 -- rt = right text, rc = colour }, ... } }.
 local scanner
@@ -336,13 +336,13 @@ local function describe(link)
     end
   else
     if not scanner then
-      scanner = CreateFrame("GameTooltip", "ForeverForgeScanTip", nil, "GameTooltipTemplate")
+      scanner = CreateFrame("GameTooltip", "ForeverAnvilScanTip", nil, "GameTooltipTemplate")
     end
     scanner:SetOwner(UIParent, "ANCHOR_NONE")
     scanner:ClearLines()
     scanner:SetHyperlink(link)
     for i = 1, math.min(scanner:NumLines() or 0, 40) do
-      local left, right = _G["ForeverForgeScanTipTextLeft" .. i], _G["ForeverForgeScanTipTextRight" .. i]
+      local left, right = _G["ForeverAnvilScanTipTextLeft" .. i], _G["ForeverAnvilScanTipTextRight" .. i]
       local rt = right and right:IsShown() and right:GetText() or nil
       keep(lines, left and left:GetText(), left and hex(left:GetTextColor()), rt, rt and hex(right:GetTextColor()))
     end
@@ -353,8 +353,8 @@ local function describe(link)
   return lines
 end
 local function describeItems()
-  ForeverForgeDB.items = ForeverForgeDB.items or {}
-  local known = ForeverForgeDB.items
+  ForeverAnvilDB.items = ForeverAnvilDB.items or {}
+  local known = ForeverAnvilDB.items
   for id, link in pairs(links) do
     -- f: how the tooltip was read; older reads are read again.
     if not known[id] or known[id].f ~= 2 then
@@ -364,7 +364,7 @@ local function describeItems()
   end
   -- Forget items no character has any more.
   local held = {}
-  for _, c in pairs(ForeverForgeDB.characters or {}) do
+  for _, c in pairs(ForeverAnvilDB.characters or {}) do
     for _, place in ipairs({ "bags", "bank", "equipped" }) do
       for id in pairs(type(c[place]) == "table" and c[place] or {}) do held[id] = true end
     end
@@ -474,9 +474,9 @@ local function quietPlayed(on)
 end
 
 -- Play sessions, for the app's recaps: what happened between logging in
--- and logging out. The current one lives in ForeverForgeDB.sessionNow[key]
+-- and logging out. The current one lives in ForeverAnvilDB.sessionNow[key]
 -- and is updated as things happen, so a /reload carries on with it. The
--- next login moves it to ForeverForgeDB.sessions, which keeps the latest
+-- next login moves it to ForeverAnvilDB.sessions, which keeps the latest
 -- MAX_SESSIONS of all characters.
 local MAX_SESSIONS = 200
 local session
@@ -490,8 +490,8 @@ local function finishSession(old)
     or (old.level or 0) > (old.startLevel or old.level or 0)
     or next(old.quests or {}) or next(old.loot or {})
   if not happened then return end
-  ForeverForgeDB.sessions = ForeverForgeDB.sessions or {}
-  local list = ForeverForgeDB.sessions
+  ForeverAnvilDB.sessions = ForeverAnvilDB.sessions or {}
+  local list = ForeverAnvilDB.sessions
   list[#list + 1] = old
   while #list > MAX_SESSIONS do table.remove(list, 1) end
 end
@@ -609,13 +609,13 @@ end
 local function startSession(isLogin)
   local key = characterKey()
   if not key then return end
-  ForeverForgeDB.sessionNow = ForeverForgeDB.sessionNow or {}
-  local current = ForeverForgeDB.sessionNow[key]
+  ForeverAnvilDB.sessionNow = ForeverAnvilDB.sessionNow or {}
+  local current = ForeverAnvilDB.sessionNow[key]
   if session and not isLogin then return end
   if isLogin or type(current) ~= "table" then
     finishSession(current)
     current = newSession(key)
-    ForeverForgeDB.sessionNow[key] = current
+    ForeverAnvilDB.sessionNow[key] = current
   end
   session = current
   xpSeen, maxSeen = try(UnitXP, "player"), try(UnitXPMax, "player")
@@ -796,7 +796,7 @@ local function trackKill(text)
   end
 end
 
--- The session so far, for /ff recap.
+-- The session so far, for /fa recap.
 local function recap()
   if not session then return "No session yet." end
   local minutes = math.floor((time() - session.start) / 60)
@@ -838,8 +838,8 @@ local function saveCharacter(leaving)
     end
     if ok and config then specs[group] = appliedRanks(config) end
   end
-  ForeverForgeDB.characters = ForeverForgeDB.characters or {}
-  local old = ForeverForgeDB.characters[key] or {}
+  ForeverAnvilDB.characters = ForeverAnvilDB.characters or {}
+  local old = ForeverAnvilDB.characters[key] or {}
   if not leaving then
     pcall(scanBags)
     pcall(scanGear)
@@ -860,7 +860,7 @@ local function saveCharacter(leaving)
     rested = rested or old.rested
     if not next(specs) then specs = old.specs or specs end
   end
-  ForeverForgeDB.characters[key] = {
+  ForeverAnvilDB.characters[key] = {
     name = UnitName("player"),
     realm = GetRealmName and GetRealmName() or "",
     classID = classID,
@@ -910,14 +910,14 @@ local function refresh()
   plan, planSpec = choosePlan(classID)
   if not plan or not plan.points then
     plan = nil
-    title:SetText("|cffffd100ForeverForge|r")
+    title:SetText("|cffffd100ForeverAnvil|r")
     status:SetText(planSpec == 2
       and "No build chosen for your Secondary talents. Choose one on the Talents page in the app, then /reload."
       or ("No %s build yet. Choose one on the Talents page in the app, then /reload."):format(className or ""))
     layout(0, false)
     return
   end
-  title:SetText("|cffffd100ForeverForge|r  " .. plan.name
+  title:SetText("|cffffd100ForeverAnvil|r  " .. plan.name
     .. (dualSpec() and ("  |cffa0a0a0(" .. SPEC_NAMES[planSpec] .. ")|r") or ""))
   local ranks, spent = talents()
   if not ranks then
@@ -971,7 +971,7 @@ end
 -- The panel is shown while it's turned on and there's a point to spend.
 local function update()
   refresh()
-  frame:SetShown(not ForeverForgeDB.hidden and canSpend)
+  frame:SetShown(not ForeverAnvilDB.hidden and canSpend)
 end
 
 -- A pulsing glow around the next planned talent in the game's talent
@@ -1043,7 +1043,7 @@ end
 -- A scrolling list of every talent still to take, docked beside the game's
 -- talent window while it's open. Its own frame; Blizzard's aren't changed.
 local LIST_WIDTH = 300
-local list = CreateFrame("Frame", "ForeverForgeList", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+local list = CreateFrame("Frame", "ForeverAnvilList", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
 list:Hide()
 list:SetWidth(LIST_WIDTH)
 list:EnableMouse(true)
@@ -1070,7 +1070,7 @@ local listStatus = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall
 listStatus:SetPoint("TOPLEFT", listPlan, "BOTTOMLEFT", 0, -2)
 listStatus:SetPoint("RIGHT", -10, 0)
 listStatus:SetJustifyH("LEFT")
-local scroll = CreateFrame("ScrollFrame", "ForeverForgeListScroll", list, "UIPanelScrollFrameTemplate")
+local scroll = CreateFrame("ScrollFrame", "ForeverAnvilListScroll", list, "UIPanelScrollFrameTemplate")
 scroll:SetPoint("TOPLEFT", listStatus, "BOTTOMLEFT", -2, -8)
 scroll:SetPoint("LEFT", 8, 0)
 scroll:SetPoint("BOTTOMRIGHT", -28, 8)
@@ -1114,7 +1114,7 @@ end)
 function placeList()
   local talents = talentsFrame()
   local spells = _G.PlayerSpellsFrame
-  if not talents or not plan or not counted or not spells or ForeverForgeDB.noList then
+  if not talents or not plan or not counted or not spells or ForeverAnvilDB.noList then
     list:Hide()
     return
   end
@@ -1286,29 +1286,29 @@ end)
 -- Turns the panel on or off. On, it appears whenever there's a talent
 -- point to spend.
 local function setShown(show)
-  ForeverForgeDB.hidden = not show
+  ForeverAnvilDB.hidden = not show
   update()
   if not show then
-    print("ForeverForge: panel off. /ff or the minimap button turns it back on.")
+    print("ForeverAnvil: panel off. /fa or the minimap button turns it back on.")
   elseif not plan then
     print(planSpec == 2
-      and "ForeverForge: no build chosen for your Secondary talents. Choose one on the Talents page in the app, then /reload."
-      or ("ForeverForge: no %s build yet. Choose one on the Talents page in the app, then /reload."):format(UnitClass("player")))
+      and "ForeverAnvil: no build chosen for your Secondary talents. Choose one on the Talents page in the app, then /reload."
+      or ("ForeverAnvil: no %s build yet. Choose one on the Talents page in the app, then /reload."):format(UnitClass("player")))
   elseif not canSpend then
     local p = upcomingPoint
-    print("ForeverForge: no talent points to spend. The panel appears when you have one"
+    print("ForeverAnvil: no talent points to spend. The panel appears when you have one"
       .. (p and (" (next: %s at level %d)."):format(p.name, p.level) or "."))
   end
 end
 
 local function setLocked(locked)
-  ForeverForgeDB.locked = locked
-  print("ForeverForge: panel " .. (locked and "locked" or "unlocked") .. ".")
+  ForeverAnvilDB.locked = locked
+  print("ForeverAnvil: panel " .. (locked and "locked" or "unlocked") .. ".")
 end
 
 -- Minimap button: left-click shows or hides the panel, right-click locks
 -- or unlocks it, drag moves it around the minimap.
-local button = CreateFrame("Button", "ForeverForgeMinimapButton", Minimap)
+local button = CreateFrame("Button", "ForeverAnvilMinimapButton", Minimap)
 button:SetSize(31, 31)
 button:SetFrameStrata("MEDIUM")
 button:SetFrameLevel(8)
@@ -1330,7 +1330,7 @@ border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 border:SetPoint("TOPLEFT")
 
 local function placeButton()
-  local angle = math.rad(ForeverForgeDB.minimapAngle or 200)
+  local angle = math.rad(ForeverAnvilDB.minimapAngle or 200)
   local radius = (Minimap:GetWidth() / 2) + 5
   button:ClearAllPoints()
   button:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
@@ -1341,25 +1341,25 @@ button:SetScript("OnDragStart", function(self)
     local x, y = GetCursorPosition()
     local scale = Minimap:GetEffectiveScale()
     local cx, cy = Minimap:GetCenter()
-    ForeverForgeDB.minimapAngle = math.deg(math.atan2(y / scale - cy, x / scale - cx))
+    ForeverAnvilDB.minimapAngle = math.deg(math.atan2(y / scale - cy, x / scale - cx))
     placeButton()
   end)
 end)
 button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
 button:SetScript("OnClick", function(_, mouse)
   if mouse == "RightButton" then
-    setLocked(not ForeverForgeDB.locked)
+    setLocked(not ForeverAnvilDB.locked)
   else
-    setShown(ForeverForgeDB.hidden == true)
+    setShown(ForeverAnvilDB.hidden == true)
   end
 end)
 button:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-  GameTooltip:SetText("ForeverForge")
-  GameTooltip:AddLine(plan and plan.name or "Your talent build from the ForeverForge app", 1, 1, 1, true)
-  GameTooltip:AddLine("Left-click: turn the panel " .. (ForeverForgeDB.hidden and "on" or "off"), 0.55, 0.77, 1)
+  GameTooltip:SetText("ForeverAnvil")
+  GameTooltip:AddLine(plan and plan.name or "Your talent build from the ForeverAnvil app", 1, 1, 1, true)
+  GameTooltip:AddLine("Left-click: turn the panel " .. (ForeverAnvilDB.hidden and "on" or "off"), 0.55, 0.77, 1)
   GameTooltip:AddLine("It shows while you have a talent point to spend.", 0.7, 0.7, 0.7, true)
-  GameTooltip:AddLine("Right-click: " .. (ForeverForgeDB.locked and "unlock" or "lock") .. " the panel", 0.55, 0.77, 1)
+  GameTooltip:AddLine("Right-click: " .. (ForeverAnvilDB.locked and "unlock" or "lock") .. " the panel", 0.55, 0.77, 1)
   GameTooltip:AddLine("Drag: move this button", 0.55, 0.77, 1)
   GameTooltip:Show()
 end)
@@ -1369,41 +1369,43 @@ local login = CreateFrame("Frame")
 login:RegisterEvent("PLAYER_LOGIN")
 login:SetScript("OnEvent", function()
   placeButton()
-  button:SetShown(not ForeverForgeDB.minimapHidden)
+  button:SetShown(not ForeverAnvilDB.minimapHidden)
 end)
 
 local HELP = {
-  "/ff — turn the panel on or off (it shows while you have a talent point to spend)",
-  "/ff lock, /ff unlock — stop or allow dragging the panel",
-  "/ff reset — move the panel back to its starting place",
-  "/ff minimap — show or hide the minimap button",
-  "/ff list — show or hide the list of next talents beside the talent window",
-  "/ff recap — what you've done this session so far",
+  "/fa — turn the panel on or off (it shows while you have a talent point to spend)",
+  "/fa lock, /fa unlock — stop or allow dragging the panel",
+  "/fa reset — move the panel back to its starting place",
+  "/fa minimap — show or hide the minimap button",
+  "/fa list — show or hide the list of next talents beside the talent window",
+  "/fa recap — what you've done this session so far",
 }
 
-SLASH_FOREVERFORGE1 = "/foreverforge"
-SLASH_FOREVERFORGE2 = "/ff"
-SlashCmdList.FOREVERFORGE = function(msg)
+SLASH_FOREVERANVIL1 = "/foreveranvil"
+SLASH_FOREVERANVIL2 = "/fa"
+-- The command from before the rename.
+SLASH_FOREVERANVIL3 = "/ff"
+SlashCmdList.FOREVERANVIL = function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
   if msg == "lock" or msg == "unlock" then
     setLocked(msg == "lock")
   elseif msg == "reset" then
-    ForeverForgeDB.point = nil
+    ForeverAnvilDB.point = nil
     place()
   elseif msg == "minimap" then
-    ForeverForgeDB.minimapHidden = not ForeverForgeDB.minimapHidden
-    button:SetShown(not ForeverForgeDB.minimapHidden)
-    print("ForeverForge: minimap button " .. (ForeverForgeDB.minimapHidden and "hidden. /ff minimap brings it back." or "shown."))
+    ForeverAnvilDB.minimapHidden = not ForeverAnvilDB.minimapHidden
+    button:SetShown(not ForeverAnvilDB.minimapHidden)
+    print("ForeverAnvil: minimap button " .. (ForeverAnvilDB.minimapHidden and "hidden. /fa minimap brings it back." or "shown."))
   elseif msg == "recap" then
-    for line in recap():gmatch("[^\n]+") do print("|cffffd100ForeverForge|r " .. line) end
+    for line in recap():gmatch("[^\n]+") do print("|cffffd100ForeverAnvil|r " .. line) end
   elseif msg == "list" then
-    ForeverForgeDB.noList = not ForeverForgeDB.noList
+    ForeverAnvilDB.noList = not ForeverAnvilDB.noList
     placeList()
-    print("ForeverForge: talent list " .. (ForeverForgeDB.noList and "hidden. /ff list brings it back." or "shown beside the talent window."))
+    print("ForeverAnvil: talent list " .. (ForeverAnvilDB.noList and "hidden. /fa list brings it back." or "shown beside the talent window."))
   elseif msg == "" or msg == "show" or msg == "hide" or msg == "toggle" then
-    setShown(msg == "show" or (msg ~= "hide" and ForeverForgeDB.hidden == true))
+    setShown(msg == "show" or (msg ~= "hide" and ForeverAnvilDB.hidden == true))
   else
-    print("|cffffd100ForeverForge|r commands:")
+    print("|cffffd100ForeverAnvil|r commands:")
     for _, line in ipairs(HELP) do print("  " .. line) end
   end
 end

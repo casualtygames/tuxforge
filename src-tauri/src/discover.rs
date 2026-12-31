@@ -173,7 +173,7 @@ fn resolve(target: &str, public: bool) -> Result<u64> {
 }
 /// Links an unmapped addon to a CurseForge project after checking that the
 /// project's current release contains a compatible folder of the same name.
-/// The ID goes in the folder's .foreverforge.json marker, which updates keep.
+/// The ID goes in the folder's .foreveranvil.json marker, which updates keep.
 pub fn link(base: &Path, args: &Value) -> Result<Value> {
     let name = args["name"].as_str().context("Missing addon")?;
     let public = args["official"] != true;
@@ -193,13 +193,13 @@ pub fn link(base: &Path, args: &Value) -> Result<Value> {
     let _lock = acquire(base)?;
     // Re-read under the lock in case the folder changed during the download.
     ensure!(inspect(base, name)? == a, "{name} changed. Try again.");
-    let marker = base.join(name).join(".foreverforge.json");
+    let marker = base.join(name).join(LINK);
     ensure!(
         marker.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
             || marker.symlink_metadata()?.is_file(),
-        "Unexpected .foreverforge.json in {name}"
+        "Unexpected .foreveranvil.json in {name}"
     );
-    let tmp = base.join(name).join(".foreverforge.json.tmp");
+    let tmp = base.join(name).join(".foreveranvil.json.tmp");
     fs::write(&tmp, id.to_string())?;
     fs::rename(&tmp, &marker)?;
     Ok(plan)
@@ -210,7 +210,7 @@ pub fn unlink(base: &Path, name: &str) -> Result<()> {
     let a = inspect(base, name)?;
     ensure!(a.linked, "{name} has no CurseForge link to remove");
     let _lock = acquire(base)?;
-    fs::remove_file(base.join(name).join(".foreverforge.json"))?;
+    fs::remove_file(link_file(&base.join(name)))?;
     Ok(())
 }
 fn check_target(base: &Path, name: &str, id: u64) -> Result<()> {

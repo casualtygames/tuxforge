@@ -1,4 +1,4 @@
-ForeverForgeBuilds = {
+ForeverAnvilBuilds = {
   plans = {
     ["w1"] = { name = "Test Warrior", className = "Warrior", points = {
       { node = 101, spell = 1, icon = 1, max = 2, name = "First", tree = "Arms" },

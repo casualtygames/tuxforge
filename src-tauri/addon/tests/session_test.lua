@@ -39,8 +39,8 @@ function IsInInstance() return INSTANCE ~= nil, INSTANCE and "party" or "none" e
 function GetInstanceInfo() return INSTANCE or "Duskwood", INSTANCE and "party" or "none", 1, "Normal" end
 -- The addon must not touch the combat log: this client blocks it.
 function CombatLogGetCurrentEventInfo() error("combat log used") end
-dofile("ForeverForge.lua")
-local function cur() return ForeverForgeDB.sessionNow["Thrall-Forever"] end
+dofile("ForeverAnvil.lua")
+local function cur() return ForeverAnvilDB.sessionNow["Thrall-Forever"] end
 
 -- Events this client reserves for the Blizzard UI: registering one gets
 -- the addon blocked.
@@ -112,7 +112,7 @@ assert(#s.runs == 1 and run.name == "The Deadmines" and run.kills == 1 and #run.
 io.write(("run %s %ds kills %d bosses %s\n"):format(run.name, run.out - run.enter, run.kills, table.concat(run.bosses, ",")))
 io.write(("quest %s xp %s money %s\n"):format(s.quests[1].name, s.quests[1].xp, s.quests[1].money))
 for _, id in ipairs(s.lootOrder) do local e = s.loot[id]; io.write(("loot %s x%d q%s icon %s\n"):format(e.n, e.c, tostring(e.q), tostring(e.i))) end
-SlashCmdList.FOREVERFORGE("recap")
+SlashCmdList.FOREVERANVIL("recap")
 for i = #TEXTS - 4, #TEXTS do io.write("recap: ", TEXTS[i], "\n") end
 -- /reload: the same session carries on.
 local before = s.start
@@ -120,7 +120,7 @@ local before = s.start
 -- what was read while playing.
 LEVEL, XP, XPMAX = 20, 0, 0
 fire("PLAYER_LOGOUT")
-local c = ForeverForgeDB.characters["Thrall-Forever"]
+local c = ForeverAnvilDB.characters["Thrall-Forever"]
 assert(c.level == 21 and c.xp == 150 and c.xpMax == 1200, ("logout save: level %s xp %s/%s"):format(c.level, c.xp, c.xpMax))
 io.write(("logout save keeps level %d xp %d/%d\n"):format(c.level, c.xp, c.xpMax))
 LEVEL, XP, XPMAX = 21, 150, 1200
@@ -130,10 +130,10 @@ io.write("after reload same session: ", tostring(cur() == s and cur().start == b
 -- Next login: the last one is kept in history and a new one starts.
 NOW = NOW + 3600
 fire("PLAYER_ENTERING_WORLD", true, false)
-assert(#ForeverForgeDB.sessions == 1 and cur().xp == 0 and ForeverForgeDB.sessions[1].xp == 650, "next login")
-io.write("after next login: history ", #ForeverForgeDB.sessions, ", new session xp ", cur().xp, ", old xp ", ForeverForgeDB.sessions[1].xp, "\n")
+assert(#ForeverAnvilDB.sessions == 1 and cur().xp == 0 and ForeverAnvilDB.sessions[1].xp == 650, "next login")
+io.write("after next login: history ", #ForeverAnvilDB.sessions, ", new session xp ", cur().xp, ", old xp ", ForeverAnvilDB.sessions[1].xp, "\n")
 -- A login with nothing done isn't kept, even a long one.
 NOW = NOW + 3600
 fire("PLAYER_ENTERING_WORLD", true, false)
-assert(#ForeverForgeDB.sessions == 1, "empty login kept")
-io.write("empty login skipped: history ", #ForeverForgeDB.sessions, "\n")
+assert(#ForeverAnvilDB.sessions == 1, "empty login kept")
+io.write("empty login skipped: history ", #ForeverAnvilDB.sessions, "\n")

@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Publishes casualty.games/foreverforge on Cloudflare Pages.
+# Publishes casualty.games/foreveranvil on Cloudflare Pages.
 #
 # The page shows the latest release on downloads.casualty.games (R2): its
 # version, size, date, download link and notes, from latest.json, which
-# site/downloads.sh writes. casualty.games/foreverforge/download always leads
+# site/downloads.sh writes. casualty.games/foreveranvil/download always leads
 # to the newest AppImage. Run it after each release (release.sh does).
 #
 # Needs a Cloudflare API token with DNS edit and Zone read on casualty.games
 # and Cloudflare Pages edit on the account, in CLOUDFLARE_API_TOKEN or the
 # keyring:
-#   secret-tool store --label="Cloudflare ForeverForge" service cloudflare.com purpose foreverforge
+#   secret-tool store --label="Cloudflare ForeverAnvil" service cloudflare.com purpose foreveranvil
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 die() { echo "site: $*" >&2; exit 1; }
 zone_name=casualty.games
 project=casualty-games
-repo=casualty/forever-forge
-ua="ForeverForge site (+https://codeberg.org/$repo)"
+repo=casualty/forever-anvil
+ua="ForeverAnvil site (+https://codeberg.org/$repo)"
 cf=https://api.cloudflare.com/client/v4
 
-token=${CLOUDFLARE_API_TOKEN:-$(secret-tool lookup service cloudflare.com purpose foreverforge 2>/dev/null || true)}
+token=${CLOUDFLARE_API_TOKEN:-$(secret-tool lookup service cloudflare.com purpose foreveranvil 2>/dev/null || true)}
 [[ -n $token ]] || die "no Cloudflare token (set CLOUDFLARE_API_TOKEN or store one with secret-tool)"
 
 work=$(mktemp -d)
@@ -34,20 +34,24 @@ account=$(api "$cf/zones/$zone" | jq -r '.result.account.id // empty')
 [[ -n $zone && -n $account ]] || die "the token can't see $zone_name"
 
 # The latest release on R2, not a cached copy.
-curl -fsS -H 'Cache-Control: no-cache' "https://downloads.casualty.games/foreverforge/latest.json?$(date +%s)" > "$work/release.json"
+curl -fsS -H 'Cache-Control: no-cache' "https://downloads.casualty.games/foreveranvil/latest.json?$(date +%s)" > "$work/release.json"
 
 out=$work/dist
-mkdir -p "$out/foreverforge/img"
-cp site/site.css site/og.png "$out/foreverforge/"
-cp public/forge.png "$out/foreverforge/"
-cp docs/screenshots/* "$out/foreverforge/img/"
-# casualty.games itself has nothing else yet. /foreverforge/download is a
+mkdir -p "$out/foreveranvil/img"
+cp site/site.css site/og.png "$out/foreveranvil/"
+cp public/forge.png "$out/foreveranvil/"
+cp docs/screenshots/* "$out/foreveranvil/img/"
+# casualty.games itself has nothing else yet. /foreveranvil/download is a
 # link to the newest AppImage that never changes.
 {
-    printf '/ /foreverforge/ 301\n'
+    printf '/ /foreveranvil/ 301\n'
+    printf '/foreveranvil/download %s 302\n' "$(jq -r .appimage "$work/release.json")"
+    # The page's address before the rename keeps working.
     printf '/foreverforge/download %s 302\n' "$(jq -r .appimage "$work/release.json")"
+    printf '/foreverforge /foreveranvil/ 301\n'
+    printf '/foreverforge/* /foreveranvil/:splat 301\n'
 } > "$out/_redirects"
-python3 - "$work/release.json" site/foreverforge.html "$out/foreverforge/index.html" <<'EOF'
+python3 - "$work/release.json" site/foreveranvil.html "$out/foreveranvil/index.html" <<'EOF'
 import html, json, re, sys
 from datetime import datetime
 release = json.load(open(sys.argv[1]))
@@ -62,7 +66,7 @@ date = datetime.fromisoformat(release["date"].replace("Z", "+00:00")).strftime("
 page = open(sys.argv[2]).read()
 for key, value in {
     "VERSION": release["version"],
-    "DOWNLOAD": "/foreverforge/download",
+    "DOWNLOAD": "/foreveranvil/download",
     "SIZE": f'{release["size"] / 1048576:.0f} MB',
     "DATE": date,
     "DATE_ISO": release["date"][:10],
@@ -80,7 +84,7 @@ cat > "$out/sitemap.xml" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://$zone_name/foreverforge/</loc>
+    <loc>https://$zone_name/foreveranvil/</loc>
     <lastmod>$(jq -r '.date[0:10]' "$work/release.json")</lastmod>
   </url>
 </urlset>
@@ -108,4 +112,4 @@ for name in "$zone_name" "www.$zone_name"; do
         echo "Pointed $name at $project.pages.dev"
     fi
 done
-echo "Published https://$zone_name/foreverforge/"
+echo "Published https://$zone_name/foreveranvil/"
