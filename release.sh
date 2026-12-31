@@ -85,6 +85,10 @@ openssl pkeyutl -verify -pubin -inkey "$work/public.pem" -rawin -in "$work/messa
 git commit -qam "Release v$version"
 git tag -a "v$version" -m "ForeverForge $version"
 git push -q origin main "v$version"
+# Mirror to GitHub when that remote is set up; a failure there only warns.
+if git remote get-url github >/dev/null 2>&1; then
+    git push -q github main "v$version" || echo "warning: pushing to GitHub failed" >&2
+fi
 
 body=$(jq -n --arg tag "v$version" --arg name "ForeverForge $version" --rawfile notes "$work/notes" \
     '{tag_name: $tag, name: $name, body: $notes}')
