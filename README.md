@@ -25,7 +25,7 @@ An addon manager and talent planner for **WoW Forever** on Linux.
 
 ### My addons
 
-![My addons: every addon checked and up to date](docs/screenshots/my-addons.png)
+![My addons: every installed addon, checked for updates in one click](docs/screenshots/my-addons.png)
 
 ### Discover
 
