@@ -484,9 +484,12 @@ local xpSeen, maxSeen
 
 local function finishSession(old)
   if type(old) ~= "table" or not old.start then return end
-  -- Skip logins where nothing happened.
-  local long = (old.last or old.start) - old.start >= 60
-  if not (long or (old.xp or 0) > 0 or next(old.quests or {})) then return end
+  -- Skip logins where nothing happened, however long they were.
+  local happened = (old.xp or 0) > 0 or (old.gained or 0) > 0 or (old.spent or 0) > 0
+    or (old.kills or 0) > 0 or (old.deaths or 0) > 0
+    or (old.level or 0) > (old.startLevel or old.level or 0)
+    or next(old.quests or {}) or next(old.loot or {})
+  if not happened then return end
   ForeverForgeDB.sessions = ForeverForgeDB.sessions or {}
   local list = ForeverForgeDB.sessions
   list[#list + 1] = old
@@ -595,6 +598,31 @@ for _, f in ipairs({ LOOT_ITEM_SELF_MULTIPLE or "You receive loot: %sx%d.",
   LOOT[#LOOT + 1] = lootPattern(f)
 end
 
+-- An item link's colour gives its quality even before the game has the
+-- item's details.
+local LINK_QUALITY = { ["9d9d9d"] = 0, ["ffffff"] = 1, ["1eff00"] = 2, ["0070dd"] = 3,
+  ["a335ee"] = 4, ["ff8000"] = 5, ["e6cc80"] = 6, ["00ccff"] = 7 }
+local function linkQuality(link)
+  local q = link:match("|cnIQ(%d+):")
+  if q then return tonumber(q) end
+  local color = link:match("|c%x%x(%x%x%x%x%x%x)")
+  return color and LINK_QUALITY[color:lower()]
+end
+
+-- Details the game didn't have when the item dropped.
+local function fillLoot()
+  if not session then return end
+  for id, entry in pairs(session.loot) do
+    if entry.q == nil or entry.i == nil then
+      local name, _, quality, _, _, _, _, _, _, icon = try(GetItemInfo, id)
+      if not icon and GetItemInfoInstant then icon = select(5, try(GetItemInfoInstant, id)) end
+      entry.n = entry.n or name
+      if entry.q == nil then entry.q = quality end
+      if entry.i == nil then entry.i = icon end
+    end
+  end
+end
+
 local function trackLoot(text)
   if not session or type(text) ~= "string" then return end
   for _, pattern in ipairs(LOOT) do
@@ -607,7 +635,7 @@ local function trackLoot(text)
         if #(session.lootOrder or {}) >= 200 then return end
         local name, _, quality, _, _, _, _, _, _, icon = try(GetItemInfo, link)
         if not icon and GetItemInfoInstant then icon = select(5, try(GetItemInfoInstant, link)) end
-        entry = { n = name or link:match("%[(.-)%]"), q = quality, i = icon, c = 0 }
+        entry = { n = name or link:match("%[(.-)%]"), q = quality or linkQuality(link), i = icon, c = 0 }
         session.loot[id] = entry
         session.lootOrder = session.lootOrder or {}
         session.lootOrder[#session.lootOrder + 1] = id
@@ -701,7 +729,20 @@ local function saveCharacter(leaving)
     pcall(scanStats, old)
     pcall(scanMoney)
   end
+  pcall(fillLoot)
   local _, ilvl = try(GetAverageItemLevel)
+  ilvl = type(ilvl) == "number" and ilvl > 0 and math.floor(ilvl + 0.5) or old.itemLevel
+  -- At logout the game reports level, XP and talents as of login, or as
+  -- nothing: keep what was read while playing.
+  local level, xp, xpMax = UnitLevel("player"), try(UnitXP, "player"), try(UnitXPMax, "player")
+  local rested = try(GetXPExhaustion)
+  if leaving then
+    if session and session.key == key then level = math.max(level or 0, session.level or 0) end
+    if xpSeen and maxSeen and maxSeen > 0 then xp, xpMax = xpSeen, maxSeen end
+    if not xpMax or xpMax == 0 then xp, xpMax = old.xp, old.xpMax end
+    rested = rested or old.rested
+    if not next(specs) then specs = old.specs or specs end
+  end
   ForeverForgeDB.characters[key] = {
     name = UnitName("player"),
     realm = GetRealmName and GetRealmName() or "",
@@ -709,17 +750,17 @@ local function saveCharacter(leaving)
     className = className,
     race = (try(UnitRace, "player")),
     guild = (try(GetGuildInfo, "player")),
-    level = UnitLevel("player"),
+    level = level,
     spec = activeSpec(),
     specs = specs,
     money = moneyNow or old.money,
-    xp = (try(UnitXP, "player")),
-    xpMax = (try(UnitXPMax, "player")),
-    rested = (try(GetXPExhaustion)),
+    xp = xp,
+    xpMax = xpMax,
+    rested = rested,
     resting = (try(IsResting)) and true or false,
     zone = (try(GetRealZoneText)),
     subzone = (try(GetSubZoneText)),
-    itemLevel = type(ilvl) == "number" and math.floor(ilvl + 0.5) or old.itemLevel,
+    itemLevel = ilvl,
     professions = professionsNow or old.professions,
     played = playedTotal or old.played,
     playedLevel = playedLevel or old.playedLevel,

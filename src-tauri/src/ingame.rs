@@ -224,15 +224,50 @@ fn collect_sessions(dbs: Vec<Value>) -> Vec<Value> {
             _ => vec![],
         }
     }
+    // Something happened: idle logins (standing in town) aren't worth a card.
+    fn eventful(s: &Value) -> bool {
+        let n = |k: &str| s[k].as_f64().unwrap_or(0.0);
+        let some = |k: &str| !entries(&s[k]).is_empty();
+        ["xp", "gained", "spent", "kills", "deaths"].iter().any(|k| n(k) > 0.0)
+            || n("level") > n("startLevel").max(0.0) && s["startLevel"].is_number()
+            || some("quests")
+            || some("loot")
+    }
     let mut found = vec![];
+    // Quality and icon of items the characters carry, for loot the addon saw
+    // before the game had the item's details.
+    let mut known = serde_json::Map::new();
     for db in dbs {
         found.extend(entries(&db["sessions"]));
         for mut s in entries(&db["sessionNow"]) {
             s["latest"] = json!(true);
             found.push(s);
         }
+        for c in entries(&db["characters"]) {
+            for place in ["bags", "bank", "equipped"] {
+                if let Value::Object(items) = &c[place] {
+                    for (id, item) in items {
+                        if item["q"].is_number() {
+                            known.entry(id.clone()).or_insert_with(|| item.clone());
+                        }
+                    }
+                }
+            }
+        }
     }
-    found.retain(|s| s["start"].is_number());
+    found.retain(|s| s["start"].is_number() && eventful(s));
+    for s in &mut found {
+        if let Value::Object(loot) = &mut s["loot"] {
+            for (id, item) in loot.iter_mut() {
+                let Some(have) = known.get(id) else { continue };
+                for k in ["q", "i"] {
+                    if item[k].is_null() && !have[k].is_null() {
+                        item[k] = have[k].clone();
+                    }
+                }
+            }
+        }
+    }
     found.sort_by(|a, b| b["start"].as_f64().unwrap_or(0.0).total_cmp(&a["start"].as_f64().unwrap_or(0.0)));
     found
 }
@@ -243,8 +278,11 @@ fn reads_sessions_newest_first() -> Result<()> {
   ["sessions"] = {
     { ["start"] = 100, ["xp"] = 5, ["key"] = "A-R" },
     { ["start"] = 300, ["xp"] = 7, ["key"] = "B-R" },
+    { ["start"] = 400, ["xp"] = 0, ["key"] = "B-R", ["quests"] = {}, ["zones"] = { "Ironforge" } },
   },
-  ["sessionNow"] = { ["A-R"] = { ["start"] = 500, ["xp"] = 1, ["key"] = "A-R" } },
+  ["sessionNow"] = { ["A-R"] = { ["start"] = 500, ["xp"] = 1, ["key"] = "A-R",
+    ["loot"] = { [3604] = { ["n"] = "Bandolier", ["c"] = 1 }, [2592] = { ["n"] = "Wool", ["q"] = 1, ["c"] = 2 } } } },
+  ["characters"] = { ["A-R"] = { ["bags"] = { [3604] = { ["n"] = "Bandolier", ["q"] = 2, ["i"] = 133693 } } } },
 }"#;
     let mut vars = crate::savedvars::parse(text)?;
     let list = collect_sessions(vec![vars["ForeverForgeDB"].take()]);
@@ -252,6 +290,10 @@ fn reads_sessions_newest_first() -> Result<()> {
     assert_eq!(starts, [500, 300, 100]);
     assert_eq!(list[0]["latest"], json!(true));
     assert!(list[1]["latest"].is_null());
+    // Loot seen without details takes them from the bags; the rest stays.
+    assert_eq!(list[0]["loot"]["3604"]["q"], json!(2));
+    assert_eq!(list[0]["loot"]["3604"]["i"], json!(133693));
+    assert_eq!(list[0]["loot"]["2592"]["q"], json!(1));
     Ok(())
 }
 
