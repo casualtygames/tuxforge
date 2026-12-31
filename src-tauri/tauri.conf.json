@@ -1,7 +1,7 @@
 {
   "productName": "ForeverAnvil",
   "identifier": "io.foreveranvil.desktop",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "build": {
     "frontendDist": "../dist",
     "beforeBuildCommand": "bun run build",

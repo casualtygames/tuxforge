@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.8.0
+
 - **ForeverForge is now ForeverAnvil.** A popular WoW Forever addon on CurseForge is also called ForeverForge, and the two even used the same addon folder. Nothing else changes: your settings, saved builds, backups, API key, addon links, characters and session history all carry over by themselves the first time ForeverAnvil opens.
 - The in-game addon is now called ForeverAnvil too, and replaces the old one by itself, keeping your builds. Its command is now `/fanvil` (`/ff` is gone). A ForeverForge addon you installed from CurseForge is never touched.
 - The website moved to [casualty.games/foreveranvil](https://casualty.games/foreveranvil/). Old links still work.
