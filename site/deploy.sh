@@ -53,8 +53,8 @@ cp docs/screenshots/* "$out/tuxforge/img/"
         printf '/%s /tuxforge/ 301\n/%s/* /tuxforge/:splat 301\n' "$old" "$old"
     done
 } > "$out/_redirects"
-python3 - "$work/release.json" site/tuxforge.html "$out/tuxforge/index.html" <<'EOF'
-import html, json, re, sys
+python3 - "$work/release.json" site/tuxforge.html "$out/tuxforge/index.html" site/site.css <<'EOF'
+import hashlib, html, json, re, sys
 from datetime import datetime
 release = json.load(open(sys.argv[1]))
 def inline(text):
@@ -77,6 +77,11 @@ for key, value in {
 }.items():
     page = page.replace("{{" + key + "}}", value)
 assert "{{" not in page, "unfilled placeholder"
+# Browsers keep site.css for hours, but always fetch the page: a new
+# stylesheet gets a new address, so the page never meets an old one.
+css = hashlib.sha256(open(sys.argv[4], "rb").read()).hexdigest()[:12]
+assert page.count('href="site.css"') == 1, "stylesheet link"
+page = page.replace('href="site.css"', f'href="site.css?v={css}"')
 open(sys.argv[3], "w").write(page)
 EOF
 
