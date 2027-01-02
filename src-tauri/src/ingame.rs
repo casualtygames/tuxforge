@@ -10,6 +10,34 @@ pub const FOLDER: &str = "TuxForge";
 /// overwritten or removed.
 pub const MARKER: &str = ".tuxforge-managed";
 const CODE: &str = include_str!("../addon/TuxForge.lua");
+/// The TuxForge window, opened with /tux or the minimap button.
+const UI: &str = include_str!("../addon/UI.lua");
+/// The addon's code files, in the order the game loads them after Build.lua.
+const FILES: [(&str, &str); 2] = [("TuxForge.lua", CODE), ("UI.lua", UI)];
+/// Pictures for the window, as TGA, which WoW can load from an addon: the
+/// penguin on the anvil (64×64) and the tabs' icons (32×32, white on clear,
+/// drawn from the Lucide icons the app uses, ISC licence).
+const IMAGES: [(&str, &[u8]); 9] = [
+    ("Logo.tga", include_bytes!("../addon/Logo.tga")),
+    ("Tab-overview.tga", include_bytes!("../addon/Tab-overview.tga")),
+    ("Tab-characters.tga", include_bytes!("../addon/Tab-characters.tga")),
+    ("Tab-items.tga", include_bytes!("../addon/Tab-items.tga")),
+    ("Tab-professions.tga", include_bytes!("../addon/Tab-professions.tga")),
+    ("Tab-lockouts.tga", include_bytes!("../addon/Tab-lockouts.tga")),
+    ("Tab-session.tga", include_bytes!("../addon/Tab-session.tga")),
+    ("Tab-talents.tga", include_bytes!("../addon/Tab-talents.tga")),
+    ("Tab-settings.tga", include_bytes!("../addon/Tab-settings.tga")),
+];
+
+fn toc() -> String {
+    let files: Vec<&str> = FILES.iter().map(|(name, _)| *name).collect();
+    format!(
+        "## Interface: {}\n## Title: TuxForge\n## Notes: Your characters, items, lockouts, sessions and talent build. /tux opens it.\n## Author: TuxForge\n## Version: {}\n## SavedVariables: TuxForgeDB\n\nBuild.lua\n{}\n",
+        game::current().interface(),
+        selfupdate::current(),
+        files.join("\n")
+    )
+}
 /// The addon under the app's earlier names, newest first: its folder, the
 /// marker this app left in it, and the variables of its plans and saved
 /// data. The saved data is still read, so characters and sessions carry
@@ -131,7 +159,7 @@ fn plan(build: &Value) -> Result<String> {
     Ok(out)
 }
 
-fn write_file(path: &Path, data: &str) -> Result<()> {
+fn write_file(path: &Path, data: impl AsRef<[u8]>) -> Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, data)?;
     std::fs::rename(&tmp, path)?;
@@ -186,13 +214,13 @@ fn install(base: &Path, plans: &str) -> Result<()> {
         std::fs::create_dir(&dir)?;
         std::fs::write(dir.join(MARKER), "Written by the TuxForge app. Turn it off on the Talents page.\n")?;
     }
-    let toc = format!(
-        "## Interface: {}\n## Title: TuxForge\n## Notes: Follow your TuxForge talent build in game. /tux to show or hide.\n## Author: TuxForge\n## Version: {}\n## SavedVariables: TuxForgeDB\n\nBuild.lua\nTuxForge.lua\n",
-        game::current().interface(),
-        selfupdate::current()
-    );
-    write_file(&dir.join("TuxForge.toc"), &toc)?;
-    write_file(&dir.join("TuxForge.lua"), CODE)?;
+    write_file(&dir.join("TuxForge.toc"), &toc())?;
+    for (name, code) in FILES {
+        write_file(&dir.join(name), code)?;
+    }
+    for (name, data) in IMAGES {
+        write_file(&dir.join(name), data)?;
+    }
     write_file(&dir.join("Build.lua"), plans)?;
     Ok(())
 }
@@ -201,9 +229,22 @@ fn install(base: &Path, plans: &str) -> Result<()> {
 /// app, keeping its plans. Nothing happens if it isn't installed.
 pub fn refresh(base: &Path) -> Result<()> {
     retire_old(base)?;
-    let file = base.join(FOLDER).join("TuxForge.lua");
-    if installed(base) && std::fs::read_to_string(&file).ok().as_deref() != Some(CODE) {
-        write_file(&file, CODE)?;
+    if !installed(base) {
+        return Ok(());
+    }
+    let dir = base.join(FOLDER);
+    let toc = toc();
+    for (name, code) in FILES.iter().copied().chain([("TuxForge.toc", toc.as_str())]) {
+        let file = dir.join(name);
+        if std::fs::read_to_string(&file).ok().as_deref() != Some(code) {
+            write_file(&file, code)?;
+        }
+    }
+    for (name, data) in IMAGES {
+        let file = dir.join(name);
+        if std::fs::read(&file).ok().as_deref() != Some(data) {
+            write_file(&file, data)?;
+        }
     }
     Ok(())
 }
@@ -514,6 +555,12 @@ fn writes_and_removes_only_its_own_folder() -> Result<()> {
     std::fs::write(base.join(FOLDER).join("TuxForge.lua"), "-- old")?;
     refresh(&base)?;
     assert_eq!(std::fs::read_to_string(base.join(FOLDER).join("TuxForge.lua"))?, CODE);
+    // The window came with it, and the game is told to load it.
+    assert_eq!(std::fs::read_to_string(base.join(FOLDER).join("UI.lua"))?, UI);
+    for (name, data) in IMAGES {
+        assert_eq!(std::fs::read(base.join(FOLDER).join(name))?, data);
+    }
+    assert!(std::fs::read_to_string(base.join(FOLDER).join("TuxForge.toc"))?.ends_with("Build.lua\nTuxForge.lua\nUI.lua\n"));
     assert!(std::fs::read_to_string(base.join(FOLDER).join("Build.lua"))?.contains("node = 105958"));
     remove(&base)?;
     // Not installed: nothing is written.

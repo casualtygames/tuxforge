@@ -52,6 +52,17 @@ export type Session = {
   gearStart?: Record<string, Gear | false>;
   gearNow?: Record<string, Gear | false>;
   runs?: Record<string, Run>;
+  /** Where and when each death happened (from 1.11.0). */
+  deathLog?: Record<
+    string,
+    {
+      time?: number;
+      zone?: string;
+      subzone?: string;
+      level?: number;
+      run?: string;
+    }
+  >;
   /** Gold at the end, and seconds played at the start (from 1.9.0). */
   money?: number;
   playedStart?: number;
@@ -244,6 +255,9 @@ function Recap({
   const runs = Object.entries(s.runs ?? {})
     .sort(([a], [b]) => Number(a) - Number(b))
     .map(([, r]) => r);
+  const deathLog = Object.entries(s.deathLog ?? {})
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([, d]) => d);
   const facts: [string, ReactNode][] = [];
   if (levels > 0)
     facts.push([
@@ -378,6 +392,30 @@ function Recap({
                     : ""}
                   {r.kills ? ` · ${r.kills} kills` : ""}
                   {bosses.length ? ` · ${bosses.join(", ")}` : ""}
+                </span>
+              </div>
+            );
+          })}
+        </Section>
+      )}
+      {deathLog.length > 0 && (
+        <Section title="Deaths">
+          {deathLog.map((d, n) => {
+            const place = d.run ?? d.zone ?? "Somewhere";
+            return (
+              <div key={n} className="run">
+                <span className="font-semibold">
+                  {place}
+                  {d.subzone && d.subzone !== place ? `, ${d.subzone}` : ""}
+                </span>
+                <span className="text-zinc-400 text-sm">
+                  {d.time
+                    ? new Date(d.time * 1000).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })
+                    : ""}
+                  {d.level ? ` · level ${d.level}` : ""}
                 </span>
               </div>
             );

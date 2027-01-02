@@ -1,6 +1,10 @@
 -- TuxForge: follow the talent build chosen in the TuxForge app.
 -- The app writes the plan to Build.lua; this file only reads your talents
 -- and shows what to take next. It never learns or changes talents itself.
+-- UI.lua is the TuxForge window; the two share `ns`.
+
+local _, ns = ...
+ns = ns or {}
 
 local plan -- the build this character follows in its active spec, from TuxForgeBuilds
 local planSpec = 1 -- which talents it's for: 1 the game's Primary, 2 its Secondary
@@ -882,6 +886,8 @@ local function trackKill(text)
   end
 end
 
+local lockoutsNow -- filled in by scanLockouts below
+
 -- The session so far, for /tux recap.
 local function recap()
   if not session then return "No session yet." end
@@ -907,6 +913,36 @@ local function recap()
     if was and now > was then lines[#lines + 1] = ("%s %d → %d"):format(name, was, now) end
   end
   return table.concat(lines, "\n")
+end
+
+-- One line in chat at login: rested XP, crafting cooldowns ready on any
+-- character, and the next lockout to reset. /tux summary turns it off.
+local function loginSummary()
+  if TuxForgeDB.loginSummary == false then return end
+  local parts = {}
+  local maxLevel, xpMax = try(GetMaxPlayerLevel), try(UnitXPMax, "player")
+  if not (maxLevel and (UnitLevel("player") or 0) >= maxLevel) and type(xpMax) == "number" and xpMax > 0 then
+    local r = try(GetXPExhaustion) or 0
+    parts[#parts + 1] = r > 0 and ("|cff8fc5ff%d%% of a level rested|r"):format(math.floor(r / xpMax * 100 + 0.5))
+      or "no rested XP"
+  end
+  local ready = {}
+  for _, c in pairs(TuxForgeDB.characters or {}) do
+    for name, at in pairs(type(c.cooldowns) == "table" and c.cooldowns or {}) do
+      if type(at) == "number" and at <= time() then ready[#ready + 1] = ("%s on %s"):format(name, c.name or "?") end
+    end
+  end
+  if ready[1] then
+    table.sort(ready)
+    parts[#parts + 1] = "|cff1eff00" .. table.concat(ready, ", ") .. " ready|r"
+  end
+  local soon
+  for _, l in ipairs(lockoutsNow or {}) do
+    if l.resetAt and l.resetAt > time() and (not soon or l.resetAt < soon.resetAt) then soon = l end
+  end
+  if soon then parts[#parts + 1] = ("%s resets in %s"):format(soon.name, ns.duration(soon.resetAt - time())) end
+  parts[#parts + 1] = "|cffa0a0a0/tux opens TuxForge|r"
+  print("|cffff985bTuxForge|r " .. table.concat(parts, " · "))
 end
 
 -- Rested XP and resting as last seen while playing: at logout the game
@@ -943,7 +979,6 @@ end
 
 -- Dungeon and raid lockouts, with when each resets. The game sends them
 -- after RequestRaidInfo, as UPDATE_INSTANCE_INFO.
-local lockoutsNow
 local function scanLockouts()
   local n = try(GetNumSavedInstances)
   if type(n) ~= "number" then return end
@@ -962,6 +997,75 @@ local function scanLockouts()
 end
 local function askLockouts()
   if RequestRaidInfo then pcall(RequestRaidInfo) end
+end
+
+-- "2d 4h", "5h 20m", "12m": how long until something.
+function ns.duration(seconds)
+  seconds = math.max(0, math.floor(seconds or 0))
+  local d, h, m = math.floor(seconds / 86400), math.floor(seconds % 86400 / 3600), math.floor(seconds % 3600 / 60)
+  if d > 0 then return ("%dd %dh"):format(d, h) end
+  if h > 0 then return ("%dh %dm"):format(h, m) end
+  if m > 0 then return ("%dm"):format(m) end
+  return "under a minute"
+end
+
+-- A saved character's rested XP now, counting the rest gained since it
+-- logged out: 5% of a level per 8 hours at an inn or in a city, a quarter
+-- of that elsewhere, up to a level and a half. Nil at max level.
+local RESTED_RATE = 0.05 / (8 * 3600)
+function ns.restedNow(c, now)
+  if type(c) ~= "table" or type(c.xpMax) ~= "number" or c.xpMax <= 0 then return end
+  if c.maxLevel and c.level and c.level >= c.maxLevel then return end
+  local r = c.rested or 0
+  if c.loggedOut and type(c.time) == "number" then
+    r = r + math.max(0, (now or time()) - c.time) * (c.resting and RESTED_RATE or RESTED_RATE / 4) * c.xpMax
+  end
+  return math.min(r, c.xpMax * 1.5)
+end
+
+-- Crafting cooldowns: when each is ready again, as a time() (0 is ready
+-- now). Transmutes share one cooldown.
+local COOLDOWNS = {
+  { name = "Transmute", spells = { 11479, 11480, 17187, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 } },
+  { name = "Mooncloth", spells = { 18560 } },
+  { name = "Salt Shaker", item = 15846 },
+}
+local function knows(id)
+  return (try(IsPlayerSpell, id)) or (try(IsSpellKnown, id)) or false
+end
+local function spellCooldown(id)
+  if C_Spell and C_Spell.GetSpellCooldown then
+    local c = try(C_Spell.GetSpellCooldown, id)
+    if type(c) == "table" then return c.startTime, c.duration end
+  end
+  return try(GetSpellCooldown, id)
+end
+local function itemCooldown(id)
+  if C_Container and C_Container.GetItemCooldown then return try(C_Container.GetItemCooldown, id) end
+  return try(GetItemCooldown, id)
+end
+local function readyAt(start, duration)
+  if type(start) ~= "number" or type(duration) ~= "number" or start <= 0 or duration <= 2 then return 0 end
+  return math.floor(time() + (start + duration - GetTime()) + 0.5)
+end
+local cooldownsNow
+local function scanCooldowns()
+  local found
+  for _, c in ipairs(COOLDOWNS) do
+    local at
+    if c.item then
+      if bagItems and bagItems[c.item] then at = readyAt(itemCooldown(c.item)) end
+    else
+      for _, id in ipairs(c.spells) do
+        if knows(id) then at = readyAt(spellCooldown(id)); break end
+      end
+    end
+    if at then
+      found = found or {}
+      found[c.name] = at
+    end
+  end
+  cooldownsNow = found or cooldownsNow
 end
 
 local function saveCharacter(leaving)
@@ -986,6 +1090,7 @@ local function saveCharacter(leaving)
     pcall(scanGear)
     pcall(scanStats, old)
     pcall(scanMoney)
+    pcall(scanCooldowns)
   end
   pcall(fillLoot)
   local _, ilvl = try(GetAverageItemLevel)
@@ -1024,6 +1129,7 @@ local function saveCharacter(leaving)
     loggedOut = leaving and true or false,
     restedChecks = old.restedChecks,
     lockouts = lockoutsNow or old.lockouts,
+    cooldowns = cooldownsNow or old.cooldowns,
     zone = (try(GetRealZoneText)),
     subzone = (try(GetSubZoneText)),
     itemLevel = ilvl,
@@ -1354,7 +1460,19 @@ local SESSION_EVENTS = {
     trackQuest(id, xp, money)
   end,
   PLAYER_DEAD = function()
-    if session then session.deaths = session.deaths + 1; session.last = time() end
+    if not session then return end
+    session.deaths = session.deaths + 1
+    session.last = time()
+    -- Where and when: the combat log, which would say what did it, is
+    -- reserved for the Blizzard UI on this client.
+    session.deathLog = session.deathLog or {}
+    if #session.deathLog < 50 then
+      local run = openRun()
+      session.deathLog[#session.deathLog + 1] = {
+        time = time(), zone = (try(GetRealZoneText)), subzone = (try(GetSubZoneText)),
+        level = UnitLevel("player"), run = run and run.name or nil,
+      }
+    end
   end,
   ZONE_CHANGED_NEW_AREA = function() addZone(); trackInstance() end,
 }
@@ -1396,7 +1514,7 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
   end
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "BAG_UPDATE_DELAYED" then
     pcall(scanBank)
-    if event == "BAG_UPDATE_DELAYED" then pcall(scanBags) end
+    if event == "BAG_UPDATE_DELAYED" then pcall(scanBags); pcall(scanCooldowns) end
     return
   end
   if event == "PLAYER_EQUIPMENT_CHANGED" or event == "SKILL_LINES_CHANGED" then
@@ -1461,6 +1579,8 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
       askLockouts()
       pcall(gearSnapshot)
       pcall(saveCharacter)
+      -- Once the lockouts have had time to arrive.
+      if isLogin then C_Timer.After(4, function() pcall(loginSummary) end) end
       if not askedPlayed and RequestTimePlayed then
         askedPlayed = true
         quietPlayed(true)
@@ -1475,9 +1595,10 @@ end)
 
 -- Turns the panel on or off. On, it appears whenever there's a talent
 -- point to spend.
-local function setShown(show)
+local function setShown(show, quiet)
   TuxForgeDB.hidden = not show
   update()
+  if quiet then return end
   if not show then
     print("TuxForge: panel off. /tux or the minimap button turns it back on.")
   elseif not plan then
@@ -1491,13 +1612,14 @@ local function setShown(show)
   end
 end
 
-local function setLocked(locked)
+local function setLocked(locked, quiet)
   TuxForgeDB.locked = locked
+  if quiet then return end
   print("TuxForge: panel " .. (locked and "locked" or "unlocked") .. ".")
 end
 
--- Minimap button: left-click shows or hides the panel, right-click locks
--- or unlocks it, drag moves it around the minimap.
+-- Minimap button: left-click opens the TuxForge window, right-click turns
+-- the talent panel on or off, drag moves it around the minimap.
 local button = CreateFrame("Button", "TuxForgeMinimapButton", Minimap)
 button:SetSize(31, 31)
 button:SetFrameStrata("MEDIUM")
@@ -1537,19 +1659,18 @@ button:SetScript("OnDragStart", function(self)
 end)
 button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
 button:SetScript("OnClick", function(_, mouse)
-  if mouse == "RightButton" then
-    setLocked(not TuxForgeDB.locked)
-  else
+  if mouse == "RightButton" or not ns.toggle then
     setShown(TuxForgeDB.hidden == true)
+  else
+    ns.toggle()
   end
 end)
 button:SetScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_LEFT")
   GameTooltip:SetText("TuxForge")
-  GameTooltip:AddLine(plan and plan.name or "Your talent build from the TuxForge app", 1, 1, 1, true)
-  GameTooltip:AddLine("Left-click: turn the panel " .. (TuxForgeDB.hidden and "on" or "off"), 0.55, 0.77, 1)
-  GameTooltip:AddLine("It shows while you have a talent point to spend.", 0.7, 0.7, 0.7, true)
-  GameTooltip:AddLine("Right-click: " .. (TuxForgeDB.locked and "unlock" or "lock") .. " the panel", 0.55, 0.77, 1)
+  GameTooltip:AddLine("Your characters, items, lockouts and sessions", 1, 1, 1, true)
+  GameTooltip:AddLine("Left-click: open TuxForge", 0.55, 0.77, 1)
+  GameTooltip:AddLine("Right-click: turn the talent panel " .. (TuxForgeDB.hidden and "on" or "off"), 0.55, 0.77, 1)
   GameTooltip:AddLine("Drag: move this button", 0.55, 0.77, 1)
   GameTooltip:Show()
 end)
@@ -1563,9 +1684,12 @@ login:SetScript("OnEvent", function()
 end)
 
 local HELP = {
-  "/tux — turn the panel on or off (it shows while you have a talent point to spend)",
+  "/tux or /tf — open or close the TuxForge window (every command works with either)",
+  "/tux characters, items, professions, lockouts, session, talents, settings — open that tab",
+  "/tux search <name> — find an item on all your characters",
+  "/tux panel — turn the talent panel on or off (it shows while you have a talent point to spend)",
+  "/tux summary — turn the login summary in chat on or off",
   "/tux lock, /tux unlock — stop or allow dragging the panel",
-  "/tux reset — move the panel back to its starting place",
   "/tux minimap — show or hide the minimap button",
   "/tux list — show or hide the list of next talents beside the talent window",
   "/tux recap — what you've done this session so far",
@@ -1573,13 +1697,11 @@ local HELP = {
 
 SLASH_TUXFORGE1 = "/tuxforge"
 SLASH_TUXFORGE2 = "/tux"
+SLASH_TUXFORGE3 = "/tf"
 SlashCmdList.TUXFORGE = function(msg)
   msg = (msg or ""):lower():match("^%s*(.-)%s*$")
   if msg == "lock" or msg == "unlock" then
     setLocked(msg == "lock")
-  elseif msg == "reset" then
-    TuxForgeDB.point = nil
-    place()
   elseif msg == "minimap" then
     TuxForgeDB.minimapHidden = not TuxForgeDB.minimapHidden
     button:SetShown(not TuxForgeDB.minimapHidden)
@@ -1590,10 +1712,37 @@ SlashCmdList.TUXFORGE = function(msg)
     TuxForgeDB.noList = not TuxForgeDB.noList
     placeList()
     print("TuxForge: talent list " .. (TuxForgeDB.noList and "hidden. /tux list brings it back." or "shown beside the talent window."))
-  elseif msg == "" or msg == "show" or msg == "hide" or msg == "toggle" then
+  elseif msg == "summary" then
+    TuxForgeDB.loginSummary = TuxForgeDB.loginSummary == false
+    print("TuxForge: login summary " .. (TuxForgeDB.loginSummary and "on." or "off."))
+  elseif msg == "" and ns.toggle then
+    ns.toggle()
+  elseif ns.open and ns.open(msg) then
+    -- A tab, or a search.
+  elseif msg == "" or msg == "panel" or msg == "show" or msg == "hide" or msg == "toggle" then
     setShown(msg == "show" or (msg ~= "hide" and TuxForgeDB.hidden == true))
   else
     print("|cffffd100TuxForge|r commands:")
     for _, line in ipairs(HELP) do print("  " .. line) end
   end
 end
+
+-- What UI.lua, the TuxForge window, reads and changes.
+ns.key = characterKey
+ns.save = function() pcall(saveCharacter) end
+ns.session = function() return session end
+ns.recap = recap
+ns.played = function()
+  return playedNow(), (type(playedLevel) == "number" and playedAt) and playedLevel + (time() - playedAt) or nil
+end
+ns.lockouts = function() return lockoutsNow end
+ns.talents = function()
+  refresh()
+  return { plan = plan, remaining = remaining, unspent = unspentNow, level = levelNow, spec = planSpec,
+    specName = dualSpec() and SPEC_NAMES[planSpec] or nil, counted = counted }
+end
+ns.pointRow, ns.fillRow = pointRow, fillRow
+ns.setPanel = setShown
+ns.setLocked = setLocked
+ns.setList = function(show) TuxForgeDB.noList = not show; placeList() end
+ns.setMinimap = function(show) TuxForgeDB.minimapHidden = not show; button:SetShown(show) end

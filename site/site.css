@@ -20,6 +20,7 @@ body {
 }
 img {
   max-width: 100%;
+  height: auto;
   display: block;
 }
 a {
@@ -284,6 +285,22 @@ figcaption {
   margin-top: 16px;
   color: var(--dim);
 }
+.intro {
+  color: #c9ccd6;
+  max-width: 780px;
+  margin: -8px 0 28px;
+}
+.intro code {
+  background: rgb(255 255 255 / 0.06);
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 0.9em;
+  color: var(--text);
+}
+.release li,
+.grid p {
+  overflow-wrap: anywhere;
+}
 
 footer {
   max-width: 1180px;
@@ -305,17 +322,83 @@ footer {
   .tour {
     grid-template-columns: 1fr;
   }
+  /* The tabs become one row that scrolls sideways. */
   .tabs {
     position: static;
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -24px;
+    padding: 0 24px 4px;
+    scroll-padding: 0 24px;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tabs button {
+    flex: none;
+    white-space: nowrap;
+    background: #1c1d24;
   }
 }
 @media (max-width: 600px) {
+  :root {
+    font-size: 15px;
+  }
   .grid {
     grid-template-columns: 1fr;
   }
+  main,
+  .top,
+  footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  main > section {
+    padding: 40px 0;
+  }
+  .hero {
+    padding-top: 16px;
+    gap: 32px;
+  }
+  h2 {
+    font-size: 24px;
+  }
+  .lede {
+    font-size: 16px;
+  }
+  .two {
+    gap: 32px;
+  }
+  .release {
+    padding: 18px 18px;
+  }
+  .tabs {
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+    scroll-padding: 0 16px;
+  }
+  /* The links scroll sideways under the name instead of wrapping. */
+  .top {
+    padding-top: 16px;
+    padding-bottom: 12px;
+  }
   .top nav {
-    gap: 14px;
+    width: 100%;
+    gap: 18px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .top nav::-webkit-scrollbar {
+    display: none;
+  }
+  .top nav a {
+    flex: none;
+  }
+  .cta .button {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }

@@ -24,6 +24,8 @@ export type Alt = {
   restedChecks?: RestedCheck[];
   /** Dungeon and raid lockouts when last seen; `resetAt` in seconds. */
   lockouts?: Lockout[];
+  /** Crafting cooldowns: when each is ready, in seconds (0 is ready). */
+  cooldowns?: Record<string, number>;
   zone?: string;
   subzone?: string;
   itemLevel?: number;
@@ -736,6 +738,28 @@ export function Characters({ enabled }: { enabled: boolean }) {
                           </span>
                         </div>
                       ))}
+                    </dd>
+                  </>
+                )}
+                {Object.keys(a.cooldowns ?? {}).length > 0 && (
+                  <>
+                    <dt>Cooldowns</dt>
+                    <dd>
+                      {Object.entries(a.cooldowns ?? {})
+                        .sort(([, x], [, y]) => x - y)
+                        .map(([name, at]) => (
+                          <div key={name}>
+                            {name}
+                            {at <= now ? (
+                              <span className="text-green-400"> · ready</span>
+                            ) : (
+                              <span className="text-zinc-400">
+                                {" "}
+                                · ready in {duration(at - now)}
+                              </span>
+                            )}
+                          </div>
+                        ))}
                     </dd>
                   </>
                 )}

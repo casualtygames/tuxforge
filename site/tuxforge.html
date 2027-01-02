@@ -54,6 +54,7 @@
       <nav>
         <a href="#features">Features</a>
         <a href="#screens">Screenshots</a>
+        <a href="#ingame">In game</a>
         <a href="#start">Get started</a>
         <a href="#new">What's new</a>
         <a href="https://github.com/casualtygames/tuxforge">Source</a>
@@ -91,7 +92,7 @@
           <article><h3>Keep addons up to date</h3><p>Check every addon in one click, or every few hours with a notification, and see what changed first. Every update is backed up, so you can undo it.</p></article>
           <article><h3>Find new addons</h3><p>Search Forever addons, see what's inside before installing, and install with one click. Missing dependencies are found for you.</p></article>
           <article><h3>Plan talents</h3><p>Build on the real Forever talent trees, read from your own game, with icons and full tooltips. Import builds from Talents Forever, ForeverTalent or Icy Veins.</p></article>
-          <article><h3>Follow your build in game</h3><p>An optional small addon shows your next talent while you level and marks it in the talent window. It never picks talents for you.</p></article>
+          <article><h3>TuxForge in game</h3><p>An optional addon shows your next talent and marks it in the talent window, and /tux opens a window with your characters, an item search, cooldowns, lockouts and your sessions. <a href="#ingame">See it in game</a>.</p></article>
           <article><h3>See all your characters</h3><p>Level, gold, stats, professions and time played, plus bags, bank and gear, with a search across every character. Rested XP as it is now, and every dungeon and raid lockout.</p></article>
           <article><h3>Session recaps</h3><p>After each session: XP from quests and kills, XP per hour, where your gold came from and went, gear changes, dungeon runs, loot and quests.</p></article>
           <article><h3>Track your progress</h3><p>Charts of level, gold and XP per hour over time, a leveling timeline, how long until the next level and max level, and a weekly summary.</p></article>
@@ -104,7 +105,7 @@
       <section id="screens">
         <h2>A look around</h2>
         <div class="tour">
-          <div class="tabs" role="tablist" aria-label="Pages of the app">
+          <div class="tabs" role="tablist" aria-label="Pages of the app" data-for="shot">
             <button role="tab" aria-selected="true" data-shot="my-addons">My addons</button>
             <button role="tab" aria-selected="false" data-shot="discover">Discover</button>
             <button role="tab" aria-selected="false" data-shot="talents">Talents</button>
@@ -117,6 +118,32 @@
           <figure class="shot" role="tabpanel">
             <img id="shot" src="img/my-addons.png" alt="My addons: every installed addon, checked for updates in one click" />
             <figcaption id="shot-caption">Every installed addon, checked for updates in one click.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="ingame">
+        <h2>TuxForge in game</h2>
+        <p class="intro">
+          The optional TuxForge addon brings your characters into WoW itself. Type <code>/tux</code> or click its
+          minimap button to open it: drag it anywhere, resize it from the corner, and find everything in the tabs
+          down the side. When you log in, one line in chat tells you your rested XP, which crafting cooldowns are
+          ready and which lockout resets next. It reads what the game shows you and never plays for you.
+        </p>
+        <div class="tour">
+          <div class="tabs" role="tablist" aria-label="Tabs of the in-game window" data-for="ingame-shot">
+            <button role="tab" aria-selected="true" data-shot="ingame-overview">Overview</button>
+            <button role="tab" aria-selected="false" data-shot="ingame-characters">Characters</button>
+            <button role="tab" aria-selected="false" data-shot="ingame-items">Items</button>
+            <button role="tab" aria-selected="false" data-shot="ingame-professions">Professions</button>
+            <button role="tab" aria-selected="false" data-shot="ingame-lockouts">Lockouts</button>
+            <button role="tab" aria-selected="false" data-shot="ingame-session">Session</button>
+            <button role="tab" aria-selected="false" data-shot="ingame-talents">Talents</button>
+            <button role="tab" aria-selected="false" data-shot="ingame-settings">Settings</button>
+          </div>
+          <figure class="shot" role="tabpanel">
+            <img id="ingame-shot" src="img/ingame-overview.png" loading="lazy" width="1033" height="646" alt="Overview: your XP and rested XP, gold, time played and how this session is going" />
+            <figcaption id="ingame-shot-caption">Your XP and rested XP, gold, time played, how this session is going and what's coming up next.</figcaption>
           </figure>
         </div>
       </section>
@@ -167,27 +194,39 @@
         progress: "Level, gold and XP per hour over time, time to the next level, and your week across all characters.",
         backups: "Every update is backed up. Restore any of them in one click.",
         settings: "Game folder, tray, and scheduled update checks and backups.",
+        "ingame-overview": "Your XP and rested XP, gold, time played, how this session is going and what's coming up next.",
+        "ingame-characters": "Every character on the account: level, item level, rested XP, gold and when you last played them.",
+        "ingame-items": "Search the bags, banks and gear of all your characters at once.",
+        "ingame-professions": "Skill levels on every character, and when crafting cooldowns are ready.",
+        "ingame-lockouts": "Which dungeons and raids each character is saved to, and when they reset.",
+        "ingame-session": "This session as it happens, and every earlier one: gold, loot, dungeons, deaths and quests.",
+        "ingame-talents": "Every point your build still has to go, with the level each one is due.",
+        "ingame-settings": "The minimap button, the login summary and the talent panel.",
       };
-      const tabs = [...document.querySelectorAll("[data-shot]")];
-      const img = document.getElementById("shot");
-      const caption = document.getElementById("shot-caption");
-      function show(tab) {
-        for (const t of tabs) t.setAttribute("aria-selected", String(t === tab));
-        img.src = "img/" + tab.dataset.shot + ".png";
-        img.alt = tab.textContent + ": " + captions[tab.dataset.shot];
-        caption.textContent = captions[tab.dataset.shot];
+      // Each set of tabs switches the screenshot beside it.
+      for (const list of document.querySelectorAll(".tabs")) {
+        const tabs = [...list.querySelectorAll("[data-shot]")];
+        const img = document.getElementById(list.dataset.for);
+        const caption = document.getElementById(list.dataset.for + "-caption");
+        const show = (tab) => {
+          for (const t of tabs) t.setAttribute("aria-selected", String(t === tab));
+          img.src = "img/" + tab.dataset.shot + ".png";
+          img.alt = tab.textContent + ": " + captions[tab.dataset.shot];
+          caption.textContent = captions[tab.dataset.shot];
+          tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+        };
+        for (const t of tabs) t.addEventListener("click", () => show(t));
+        list.addEventListener("keydown", (e) => {
+          const i = tabs.indexOf(document.activeElement);
+          if (i < 0 || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) return;
+          e.preventDefault();
+          const next = tabs[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+          next.focus();
+          show(next);
+        });
+        // Load the other screenshots once the page is idle, so switching is instant.
+        addEventListener("load", () => tabs.forEach((t) => (new Image().src = "img/" + t.dataset.shot + ".png")));
       }
-      for (const t of tabs) t.addEventListener("click", () => show(t));
-      document.querySelector(".tabs").addEventListener("keydown", (e) => {
-        const i = tabs.indexOf(document.activeElement);
-        if (i < 0 || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) return;
-        e.preventDefault();
-        const next = tabs[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
-        next.focus();
-        show(next);
-      });
-      // Load the other screenshots once the page is idle, so switching is instant.
-      addEventListener("load", () => tabs.forEach((t) => (new Image().src = "img/" + t.dataset.shot + ".png")));
     </script>
   </body>
 </html>

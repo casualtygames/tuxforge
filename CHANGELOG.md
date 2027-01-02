@@ -6,6 +6,13 @@ developers.
 
 ## Unreleased
 
+- **A TuxForge window in game.** Type /tux or /tf, or click the minimap button, to open it. Its tabs: Overview (your XP and rested XP, gold, time played and how this session is going), Characters (every character on the account), Items (search the bags, banks and gear of all your characters at once), Professions, Lockouts, Session (this session and your earlier ones), Talents and Settings. Drag it anywhere and resize it from its bottom-right corner.
+- **Crafting cooldowns.** Transmutes, Mooncloth and the Salt Shaker show when they're ready, in game and on the Characters page.
+- **A summary when you log in.** One line in chat with your rested XP, cooldowns that are ready on any character and the next lockout to reset. Turn it off in the window's Settings tab or with /tux summary.
+- **Deaths in your recaps.** Sessions now list where and when each death happened.
+- Right-click the minimap button, or type /tux panel, to turn the talent panel on or off. /tux search linen opens the window and looks for an item.
+- After updating TuxForge, restart WoW once (not just /reload) so the game finds the window's new pictures.
+
 ## 1.10.0
 
 - **Rested XP, as it is now.** The Characters page shows how much rested XP each character has built up while logged out, not just what they had when they left, and when they'll be fully rested. Resting outside an inn or a city? It says so, since rest builds four times slower there. TuxForge checks its estimate against the game each time you log in.

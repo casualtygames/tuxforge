@@ -13,6 +13,7 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 - **Plan talents.** Build your talent tree on the real Forever trees, read from your own game, with icons and full tooltips.
 - **Import builds.** Browse popular community builds and leveling orders from Talents Forever, or paste links from Talents Forever, ForeverTalent or Icy Veins.
 - **Follow your build in game.** An optional small addon shows your next talent while you level and makes it glow in the talent window. It follows a build per spec, and the app shows each of your characters' progress.
+- **TuxForge in game, too.** The same addon adds a window you open with /tux or the minimap button: all your characters, an item search across their bags and banks, professions and crafting cooldowns, lockouts, this session's loot, gold and deaths, and your talent build. It says hello at login with your rested XP and anything that's ready.
 - **Spot broken addons.** A health check finds addons WoW won't load, like folders unpacked one level too deep, and fixes them in one click. Lua errors addons throw in game are listed too, by addon, with an update right there when one is waiting.
 - **See all your characters.** Level, gold, stats, professions and time played for every character in one place, plus what's in their bags, bank and gear, with a search across all of them.
 - **Rested XP and lockouts.** How much rested XP each character has built up while logged out and when they'll be fully rested, plus their dungeon and raid lockouts and when each resets.
@@ -58,6 +59,29 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 ![Settings: game folder, tray, and scheduled update checks and backups](docs/screenshots/settings.png)
 
 ![TuxForge offering its own update in Settings](docs/screenshots/app-update.png)
+
+## TuxForge in game
+
+The optional TuxForge addon (turn it on from the Talents page) adds a window to WoW itself. Type `/tux` or `/tf`, or click its minimap button, to open it. Drag it anywhere and resize it from its bottom-right corner. When you log in, one line in chat tells you your rested XP, which crafting cooldowns are ready and which lockout resets next.
+
+<table>
+  <tr>
+    <td width="50%"><b>Overview</b>: your XP and rested XP, gold, time played and how this session is going<br><img src="docs/screenshots/ingame-overview.png" alt="Overview: your XP and rested XP, gold, time played and how this session is going"></td>
+    <td width="50%"><b>Characters</b>: every character on the account, with rested XP, gold and when you last played them<br><img src="docs/screenshots/ingame-characters.png" alt="Characters: every character on the account, with rested XP, gold and when you last played them"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Items</b>: a search across the bags, banks and gear of all your characters<br><img src="docs/screenshots/ingame-items.png" alt="Items: a search across the bags, banks and gear of all your characters"></td>
+    <td width="50%"><b>Professions</b>: skill levels and crafting cooldowns<br><img src="docs/screenshots/ingame-professions.png" alt="Professions: skill levels and crafting cooldowns"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Lockouts</b>: saved dungeons and raids and when they reset<br><img src="docs/screenshots/ingame-lockouts.png" alt="Lockouts: saved dungeons and raids and when they reset"></td>
+    <td width="50%"><b>Session</b>: this session as it happens, and every earlier one<br><img src="docs/screenshots/ingame-session.png" alt="Session: this session as it happens, and every earlier one"></td>
+  </tr>
+  <tr>
+    <td width="50%"><b>Talents</b>: every point your build still has to go<br><img src="docs/screenshots/ingame-talents.png" alt="Talents: every point your build still has to go"></td>
+    <td width="50%"><b>Settings</b>: the minimap button, the login summary and the talent panel<br><img src="docs/screenshots/ingame-settings.png" alt="Settings: the minimap button, the login summary and the talent panel"></td>
+  </tr>
+</table>
 
 ## Getting started
 
