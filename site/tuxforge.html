@@ -240,23 +240,33 @@
               list.scrollTo({ left: left - 16, behavior: "smooth" });
           }
         };
+        // While a tapped tab's screenshot slides in, the ones it passes
+        // don't select their tabs.
+        let target = null;
+        let release;
         const go = (i) => {
+          target = i;
+          clearTimeout(release);
+          release = setTimeout(() => (target = null), 1000);
           select(i);
           strip.scrollTo({ left: slides[i].offsetLeft - strip.offsetLeft, behavior: "smooth" });
         };
         tabs.forEach((t, i) => t.addEventListener("click", () => go(i)));
-        // Swiping: the slide nearest the strip's left edge is the one shown.
-        let settle;
+        // Swiping: the tab changes as soon as the next screenshot is more
+        // than halfway in, checked once per frame while the strip moves.
+        let frame = 0;
         strip.addEventListener("scroll", () => {
-          clearTimeout(settle);
-          settle = setTimeout(() => {
-            let best = 0;
-            slides.forEach((sl, n) => {
-              const d = Math.abs(sl.offsetLeft - strip.offsetLeft - strip.scrollLeft);
-              if (d < Math.abs(slides[best].offsetLeft - strip.offsetLeft - strip.scrollLeft)) best = n;
-            });
-            if (best !== current) select(best);
-          }, 80);
+          if (frame) return;
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            const step = slides.length > 1 ? slides[1].offsetLeft - slides[0].offsetLeft : strip.clientWidth;
+            const i = Math.max(0, Math.min(slides.length - 1, Math.round(strip.scrollLeft / step)));
+            if (target !== null) {
+              if (i === target) target = null;
+              return;
+            }
+            if (i !== current) select(i);
+          });
         });
         list.addEventListener("keydown", (e) => {
           const i = tabs.indexOf(document.activeElement);
