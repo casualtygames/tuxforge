@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.10.0
+
 - **Rested XP, as it is now.** The Characters page shows how much rested XP each character has built up while logged out, not just what they had when they left, and when they'll be fully rested. Resting outside an inn or a city? It says so, since rest builds four times slower there. TuxForge checks its estimate against the game each time you log in.
 - **Dungeon and raid lockouts.** See which dungeons and raids each character is saved to, how many bosses are down, and when each one resets.
 - **Lua errors, found for you.** My addons now lists the addons that threw Lua errors in game, how often and when, with the full message. If an update is waiting, update it right there; if you've updated since, it says the error may be fixed.
