@@ -4,7 +4,7 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 
 **[Website](https://casualty.games/tuxforge/)** · **[Download the latest release](https://casualty.games/tuxforge/download)**: grab `TuxForge-<version>-x86_64.AppImage` and open it with Gear Lever, or make it executable and run it.
 
-![The next talent of your build glowing in the game's talent window](docs/screenshots/in-game-talents.jpg)
+![My addons: every installed addon, checked for updates in one click](docs/screenshots/my-addons.png)
 
 ## Features
 
@@ -63,6 +63,10 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 ## TuxForge in game
 
 The optional TuxForge addon (turn it on from the Talents page) adds a window to WoW itself. Type `/tux` or `/tf`, or click its minimap button, to open it. Drag it anywhere and resize it from its bottom-right corner. When you log in, one line in chat tells you your rested XP, which crafting cooldowns are ready and which lockout resets next.
+
+In the game's talent window, your next talent glows and every talent left in your build is listed beside it:
+
+![The next talent of your build glowing in the game's talent window](docs/screenshots/in-game-talents.jpg)
 
 <table>
   <tr>
