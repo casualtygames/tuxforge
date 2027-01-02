@@ -81,8 +81,8 @@
           <p class="fine">AppImage for x86_64 Linux · {{SIZE}} · released {{DATE}} · free and open source (GPL-3.0)</p>
         </div>
         <figure class="hero-shot">
-          <img src="img/in-game-talents.jpg" alt="Your next talent glowing in the game's talent window, with the rest of your build listed beside it" />
-          <figcaption>In game: your next talent glows, and every talent left in your build is listed beside the window.</figcaption>
+          <img src="img/my-addons.png" width="1390" height="961" alt="My addons: every installed addon, checked for updates in one click" />
+          <figcaption>My addons: every installed addon, checked for updates in one click.</figcaption>
         </figure>
       </section>
 
@@ -139,6 +139,7 @@
             <button role="tab" aria-selected="false" data-shot="ingame-lockouts">Lockouts</button>
             <button role="tab" aria-selected="false" data-shot="ingame-session">Session</button>
             <button role="tab" aria-selected="false" data-shot="ingame-talents">Talents</button>
+            <button role="tab" aria-selected="false" data-shot="in-game-talents" data-file="in-game-talents.jpg">Talent window</button>
             <button role="tab" aria-selected="false" data-shot="ingame-settings">Settings</button>
           </div>
           <figure class="shot" role="tabpanel">
@@ -202,6 +203,7 @@
         "ingame-session": "This session as it happens, and every earlier one: gold, loot, dungeons, deaths and quests.",
         "ingame-talents": "Every point your build still has to go, with the level each one is due.",
         "ingame-settings": "The minimap button, the login summary and the talent panel.",
+        "in-game-talents": "In the game's talent window your next talent glows, and every talent left in your build is listed beside it.",
       };
       // Each set of tabs goes with a strip of screenshots that swipes
       // sideways: swiping picks the matching tab, and a tab slides its
@@ -216,7 +218,7 @@
           const slide = document.createElement("figure");
           slide.className = "slide";
           const img = document.createElement("img");
-          img.src = "img/" + t.dataset.shot + ".png";
+          img.src = "img/" + (t.dataset.file || t.dataset.shot + ".png");
           img.alt = t.textContent + ": " + captions[t.dataset.shot];
           if (i > 0) img.loading = "lazy";
           const caption = document.createElement("figcaption");
