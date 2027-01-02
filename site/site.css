@@ -90,6 +90,9 @@ h3 {
   color: var(--text);
   text-decoration: none;
 }
+.top nav a[aria-current="true"] {
+  color: var(--accent);
+}
 
 main {
   max-width: 1180px;
@@ -420,10 +423,26 @@ footer {
     padding: 0 16px 4px;
     scroll-padding: 0 16px;
   }
-  /* The links scroll sideways under the name instead of wrapping. */
+  /* The links scroll sideways under the name instead of wrapping, and
+     stay at the top of the screen: the header sticks with the name row
+     (16px padding, 32px name, 16px gap) above the screen, less 8px. */
   .top {
+    position: sticky;
+    top: -56px;
+    z-index: 10;
     padding-top: 16px;
     padding-bottom: 12px;
+    background: rgb(16 17 21 / 0.86);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
+    height: 32px;
+  }
+  /* Jumping to a section leaves it below the links, not under them. */
+  main section {
+    scroll-margin-top: 44px;
   }
   .top nav {
     width: 100%;
