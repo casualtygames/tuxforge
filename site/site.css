@@ -346,8 +346,23 @@ footer {
   :root {
     font-size: 15px;
   }
+  /* The feature boxes: one row that swipes sideways, the next box peeking
+     in from the edge. */
   .grid {
-    grid-template-columns: 1fr;
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    margin: 0 -16px;
+    padding: 0 16px 6px;
+    scroll-padding: 0 16px;
+  }
+  .grid::-webkit-scrollbar {
+    display: none;
+  }
+  .grid article {
+    flex: 0 0 80%;
+    scroll-snap-align: start;
   }
   main,
   .top,
