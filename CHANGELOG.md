@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.11.0
+
 - **A TuxForge window in game.** Type /tux or /tf, or click the minimap button, to open it. Its tabs: Overview (your XP and rested XP, gold, time played and how this session is going), Characters (every character on the account), Items (search the bags, banks and gear of all your characters at once), Professions, Lockouts, Session (this session and your earlier ones), Talents and Settings. Drag it anywhere and resize it from its bottom-right corner.
 - **Crafting cooldowns.** Transmutes, Mooncloth and the Salt Shaker show when they're ready, in game and on the Characters page.
 - **A summary when you log in.** One line in chat with your rested XP, cooldowns that are ready on any character and the next lockout to reset. Turn it off in the window's Settings tab or with /tux summary.
