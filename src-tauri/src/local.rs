@@ -28,6 +28,9 @@ pub struct Addon {
     /// When the folder last changed (ms), roughly when it was installed or
     /// updated, for sorting.
     pub modified: u64,
+    /// The addon this folder is one part of, such as a translation or a
+    /// module of it, when they weren't installed together by this app.
+    pub part_of: Option<String>,
 }
 /// The file in an addon folder holding its CurseForge link or bundle.
 pub const LINK: &str = ".tuxforge.json";
@@ -84,42 +87,109 @@ pub fn questie_compatible(questie_root: &Path, db_root: &Path) -> Result<bool> {
 pub fn directory(p: &Path) -> bool {
     p.symlink_metadata().is_ok_and(|m| m.is_dir())
 }
+/// Where WoW Forever's AddOns folder is, looked for in Steam's Proton
+/// prefixes, Lutris' games (their prefix and program paths), and the
+/// usual places for Wine prefixes: ~/Games/*, ~/.wine.
 pub fn detect() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
+    candidates(&home).into_iter().find(|p| directory(p))
+}
+/// The AddOns folders to try, most likely first.
+fn candidates(home: &Path) -> Vec<PathBuf> {
+    let mut prefixes = vec![];
     for steam in [
         ".local/share/Steam",
         ".steam/steam",
         ".var/app/com.valvesoftware.Steam/.local/share/Steam",
     ] {
-        let base = home.join(steam).join("steamapps");
-        let prefix = base.join("compatdata");
-        let mut roots = vec![prefix.join("2804293554")];
-        if let Ok(entries) = prefix.read_dir() {
-            roots.extend(entries.flatten().map(|e| e.path()))
-        }
-        for root in roots {
-            for sub in [
-                "pfx/drive_c/Program Files (x86)",
-                "pfx/drive_c/Program Files",
-            ] {
-                let p = root
-                    .join(sub)
-                    .join("World of Warcraft/_forever_/Interface/AddOns");
-                if directory(&p) {
-                    return Some(p);
-                }
+        let compat = home.join(steam).join("steamapps/compatdata");
+        prefixes.push(compat.join("2804293554/pfx"));
+        prefixes.extend(children(&compat).into_iter().map(|p| p.join("pfx")));
+    }
+    let mut roots = vec![];
+    for games in [
+        ".local/share/lutris/games",
+        ".config/lutris/games",
+        ".var/app/net.lutris.Lutris/data/lutris/games",
+        ".var/app/net.lutris.Lutris/config/lutris/games",
+    ] {
+        for file in children(&home.join(games)) {
+            if file.extension().is_some_and(|e| e == "yml") {
+                lutris(&file, &mut prefixes, &mut roots);
             }
         }
     }
-    None
+    prefixes.extend(children(&home.join("Games")));
+    prefixes.push(home.join(".wine"));
+    let mut out: Vec<PathBuf> = roots.into_iter().map(|r| r.join("_forever_/Interface/AddOns")).collect();
+    for prefix in prefixes {
+        for programs in ["drive_c/Program Files (x86)", "drive_c/Program Files"] {
+            out.push(prefix.join(programs).join("World of Warcraft/_forever_/Interface/AddOns"));
+        }
+    }
+    out.dedup();
+    out
+}
+/// The folders in `dir`, or none.
+fn children(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = dir.read_dir().map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+/// A Lutris game's Wine prefix, and the World of Warcraft folder if one of
+/// its paths runs through it. Lutris writes `prefix:` and `exe:` lines.
+fn lutris(file: &Path, prefixes: &mut Vec<PathBuf>, roots: &mut Vec<PathBuf>) {
+    let Ok(text) = fs::read_to_string(file) else { return };
+    for line in text.lines().take(500) {
+        let Some((key, value)) = line.trim().split_once(':') else { continue };
+        let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
+        if !value.starts_with('/') {
+            continue;
+        }
+        let path = PathBuf::from(value);
+        if key.trim() == "prefix" {
+            prefixes.push(path.clone());
+        }
+        if let Some(i) = value.find("/drive_c/") {
+            prefixes.push(PathBuf::from(&value[..i]));
+        }
+        if let Some(i) = value.find("/World of Warcraft") {
+            roots.push(PathBuf::from(&value[..i + "/World of Warcraft".len()]));
+        }
+    }
 }
 pub fn root(path: &str) -> Result<PathBuf> {
-    let p = Path::new(path).canonicalize()?;
+    let p = Path::new(path.trim()).canonicalize()?;
     ensure!(
         p.ends_with("_forever_/Interface/AddOns") && directory(&p),
         "Select the Forever Interface/AddOns directory"
     );
     Ok(p)
+}
+/// Forever's AddOns folder from a folder the user chose: that folder
+/// itself, or the one inside a Wine prefix, a World of Warcraft folder,
+/// its _forever_ folder or an Interface folder.
+pub fn find_root(path: &str) -> Result<PathBuf> {
+    let p = PathBuf::from(path.trim());
+    let mut tries = vec![p.clone()];
+    for tail in [
+        "Interface/AddOns",
+        "_forever_/Interface/AddOns",
+        "World of Warcraft/_forever_/Interface/AddOns",
+        "drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns",
+        "drive_c/Program Files/World of Warcraft/_forever_/Interface/AddOns",
+        "pfx/drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns",
+    ] {
+        tries.push(p.join(tail));
+    }
+    for t in tries {
+        if let Some(s) = t.to_str() {
+            if let Ok(found) = root(s) {
+                return Ok(found);
+            }
+        }
+    }
+    bail!("No WoW Forever AddOns folder there. Choose the World of Warcraft folder, or its _forever_/Interface/AddOns folder.")
 }
 type Fields = BTreeMap<String, String>;
 fn fields(p: &Path) -> Result<Fields> {
@@ -270,6 +340,7 @@ pub fn inspect(base: &Path, name: &str) -> Result<Addon> {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64),
+        part_of: None,
     })
 }
 pub fn scan(base: &Path) -> Result<Vec<Addon>> {
@@ -287,7 +358,46 @@ pub fn scan(base: &Path) -> Result<Vec<Addon>> {
         }
     }
     rows.sort_by_key(|a| a.name.clone());
+    group(&mut rows);
     Ok(rows)
+}
+/// Marks folders that are parts of another installed addon: a folder that
+/// needs that addon, is named after it (Polestar_Translations after
+/// Polestar, DBM-Party after DBM-Core) and isn't its own CurseForge
+/// project. Chains lead to the top addon.
+fn group(rows: &mut [Addon]) {
+    let stem = |n: &str| n.split(['_', '-']).next().unwrap_or(n).to_ascii_lowercase();
+    let named_after = |child: &str, parent: &str| {
+        let (c, s) = (child.to_ascii_lowercase(), stem(parent));
+        c.len() > s.len() && c.starts_with(&s) && matches!(c.as_bytes()[s.len()], b'_' | b'-')
+    };
+    let parents: Vec<Option<usize>> = rows
+        .iter()
+        .map(|a| {
+            if a.bundle.is_some() {
+                return None;
+            }
+            a.requires.split(',').map(str::trim).find_map(|dep| {
+                let i = rows.iter().position(|b| b.name.eq_ignore_ascii_case(dep))?;
+                let p = &rows[i];
+                (p.name != a.name
+                    && named_after(&a.name, &p.name)
+                    && a.project.is_none_or(|id| p.project == Some(id)))
+                .then_some(i)
+            })
+        })
+        .collect();
+    for i in 0..rows.len() {
+        let (mut top, mut steps) = (parents[i], 0);
+        while let Some(t) = top.and_then(|t| parents[t]) {
+            steps += 1;
+            if steps > rows.len() {
+                break;
+            }
+            top = Some(t);
+        }
+        rows[i].part_of = top.filter(|&t| t != i).map(|t| rows[t].name.clone());
+    }
 }
 pub fn number(s: &str) -> Result<Vec<u64>> {
     let mut v = s
@@ -378,6 +488,65 @@ pub fn validate_requirements(base: &Path, incoming: &Path, new: &Addon) -> Resul
             safe(dep) && (directory(&incoming.join(dep)) || directory(&base.join(dep))),
             "Missing dependency {dep}"
         )
+    }
+    Ok(())
+}
+
+#[test]
+fn finds_forever() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let wow = home.path().join("Games/battlenet/drive_c/Program Files (x86)/World of Warcraft");
+    let addons = wow.join("_forever_/Interface/AddOns");
+    fs::create_dir_all(&addons)?;
+    fs::create_dir_all(wow.join("_retail_/Interface/AddOns"))?;
+    let addons = addons.canonicalize()?;
+    // Any folder on the way there leads to it, but never to another flavor.
+    for chosen in [addons.clone(), wow.clone(), wow.join("_forever_"), home.path().join("Games/battlenet")] {
+        assert_eq!(find_root(chosen.to_str().unwrap())?, addons);
+    }
+    assert!(find_root(wow.join("_retail_/Interface/AddOns").to_str().unwrap()).is_err());
+    // Lutris: a game whose prefix is somewhere else entirely.
+    let prefix = home.path().join("Prefixes/wow");
+    let lutris_wow = prefix.join("drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns");
+    fs::create_dir_all(&lutris_wow)?;
+    fs::create_dir_all(home.path().join(".local/share/lutris/games"))?;
+    fs::write(
+        home.path().join(".local/share/lutris/games/battlenet-1.yml"),
+        format!("game:\n  exe: {}/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe\n  prefix: {}\nwine:\n  version: x\n", prefix.display(), prefix.display()),
+    )?;
+    let found = candidates(home.path());
+    let lutris_at = found.iter().position(|p| *p == lutris_wow).expect("Lutris prefix tried");
+    let games_at = found.iter().position(|p| p.starts_with(home.path().join("Games"))).unwrap();
+    assert!(lutris_at < games_at, "Lutris games come before guesses");
+    Ok(())
+}
+
+#[test]
+fn groups_parts() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let toc = |name: &str, extra: &str| -> Result<()> {
+        fs::create_dir_all(t.path().join(name))?;
+        fs::write(t.path().join(name).join(format!("{name}.toc")), format!("## Interface: 16001\n{extra}"))?;
+        Ok(())
+    };
+    toc("Polestar", "")?;
+    toc("Polestar_deDE", "## Dependencies: Polestar")?;
+    toc("Polestar_frFR", "## RequiredDeps: Polestar_deDE")?;
+    toc("DBM-Core", "## X-Curse-Project-ID: 8814")?;
+    toc("DBM-Party", "## Dependencies: DBM-Core\n## X-Curse-Project-ID: 8814")?;
+    // Its own project, or only using another addon: stays on its own.
+    toc("GatherMate2", "")?;
+    toc("GatherMate2_Data", "## Dependencies: GatherMate2\n## Author: Marrtin")?;
+    toc("Leatrix_Plus", "## Dependencies: Ace3")?;
+    toc("Ace3", "")?;
+    toc("MyAddon_Extra", "## Dependencies: Ace3")?;
+    let rows = scan(t.path())?;
+    let of = |n: &str| rows.iter().find(|a| a.name == n).unwrap().part_of.clone();
+    assert_eq!(of("Polestar_deDE").as_deref(), Some("Polestar"));
+    assert_eq!(of("Polestar_frFR").as_deref(), Some("Polestar"));
+    assert_eq!(of("DBM-Party").as_deref(), Some("DBM-Core"));
+    for n in ["Polestar", "DBM-Core", "GatherMate2", "GatherMate2_Data", "Leatrix_Plus", "Ace3", "MyAddon_Extra"] {
+        assert_eq!(of(n), None, "{n}");
     }
     Ok(())
 }

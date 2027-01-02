@@ -53,6 +53,7 @@ type Addon = {
   contract?: string;
   requires: string;
   modified: number;
+  part_of?: string | null;
   bundle?: { folders: string[]; file: number };
 };
 type Backup = { id: string; addons: Addon[]; size: number; removed: boolean };
@@ -403,22 +404,29 @@ function App() {
       if (m) m.by.push(a.name);
       else missing.push({ folder: d, by: [a.name] });
     }
+  // One row per addon: folders that are parts of another (translations,
+  // modules) show under it. Addons made only for other WoW versions get
+  // their own view and aren't counted.
+  const listed = library.addons.filter((a) => !a.part_of);
+  const partsOf = (a: Addon) =>
+    library.addons.filter((b) => b.part_of === a.name).map((b) => b.name);
   const views: [string, string, (a: Addon) => boolean][] = [
-    ["all", "All", () => true],
+    ["all", "All", (a) => a.compatible],
     ["updates", "Updates", (a) => !!results[a.name]?.newer],
     ["failed", "Couldn't check", (a) => !!results[a.name]?.error],
-    ["unmapped", "Unmapped", (a) => !a.project],
+    ["unmapped", "Unmapped", (a) => a.compatible && !a.project],
     ["missing", "Missing dependency", (a) => lacking(a).length > 0],
     [
       "outdated",
       "Out of date",
-      (a) => a.outdated || !a.compatible || !!results[a.name]?.outdated,
+      (a) => a.outdated || !!results[a.name]?.outdated,
     ],
     [
       "held",
       "Pinned or skipped",
       (a) => !!holds[a.name]?.pin || !!results[a.name]?.held,
     ],
+    ["other", "Other WoW versions", (a) => !a.compatible],
   ];
   const inView = views.find((v) => v[0] === view)?.[2] ?? (() => true);
   const game = library.game,
@@ -430,6 +438,22 @@ function App() {
         (other) => other !== n && results[other].folders.includes(n),
       ),
   );
+  // The desktop's folder dialog; the folder chosen is saved right away.
+  async function browse() {
+    try {
+      const chosen = await invoke<string | null>("execute", {
+        action: "pick_folder",
+        args: null,
+        progress: new Channel<Progress>(),
+      });
+      if (chosen) {
+        edit(chosen);
+        run("path", chosen);
+      }
+    } catch (e) {
+      say(String(e));
+    }
+  }
   async function run(action: string, args: unknown = null) {
     work(action);
     if (action !== "install") review(undefined);
@@ -914,7 +938,7 @@ function App() {
                   <div className="text-3xl font-semibold mt-1">
                     {
                       [
-                        library.addons.length,
+                        listed.filter((a) => a.compatible).length,
                         check ? all.length : "—",
                         library.history.length,
                       ][i]
@@ -1018,7 +1042,7 @@ function App() {
             </div>
             <div className="flex flex-wrap items-center gap-2 mb-4">
               {views.map(([id, label, test]) => {
-                const count = library.addons.filter(test).length;
+                const count = listed.filter(test).length;
                 if (id !== "all" && id !== view && !count) return null;
                 return (
                   <button
@@ -1053,7 +1077,14 @@ function App() {
                   <small key={v}>{v}</small>
                 ))}
               </div>
-              {library.addons
+              {view === "other" && (
+                <p className="px-5 py-4 text-zinc-400">
+                  These folders are made for retail or Classic, not WoW Forever,
+                  so the game skips them unless Load out of date AddOns is
+                  ticked. You can remove them from the AddOns folder.
+                </p>
+              )}
+              {listed
                 .filter(
                   (a) =>
                     inView(a) &&
@@ -1188,6 +1219,9 @@ function App() {
                               " · QuestieDB contract " + a.contract}{" "}
                             {a.requires && " · Requires " + a.requires}
                           </p>
+                          {partsOf(a).length > 0 && (
+                            <p>Includes {partsOf(a).join(", ")}</p>
+                          )}
                           {a.bundle && (
                             <p>
                               Managed release #{a.bundle.file} ·{" "}
@@ -1311,7 +1345,7 @@ function App() {
                     </article>
                   );
                 })}
-              {!library.addons.length && (
+              {!listed.length && (
                 <p className="p-6">
                   No addons detected. Check the installation path in Settings.
                 </p>
@@ -1528,7 +1562,11 @@ function App() {
           <fieldset disabled={!!busy}>
             <section className="panel p-6 mb-5">
               <h2>Installation</h2>
-              <p>Choose the _forever_/Interface/AddOns directory.</p>
+              <p>
+                Your WoW Forever AddOns folder. Auto-detect looks in Steam,
+                Lutris and Wine prefixes. Otherwise choose your World of
+                Warcraft folder with Browse, or paste its path.
+              </p>
               <textarea
                 className="w-full my-4"
                 value={path}
@@ -1540,6 +1578,7 @@ function App() {
                   Save path
                 </button>
                 <button onClick={() => run("detect")}>Auto-detect</button>
+                <button onClick={browse}>Browse…</button>
               </div>
             </section>
             <section className="panel p-6 mb-5">

@@ -1,4 +1,4 @@
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
@@ -19,6 +19,7 @@ mod icons;
 mod ingame;
 mod launch;
 mod notify;
+mod picker;
 mod progress;
 mod legacy;
 mod local;
@@ -87,6 +88,10 @@ fn run(
         open_external(file.parent().context("No folder")?).context("Could not open the folder")?;
         return Ok(Value::Null);
     }
+    if action == "pick_folder" {
+        // The desktop's folder dialog; the chosen folder, or null.
+        return Ok(json!(picker::folder("Choose your World of Warcraft folder")?));
+    }
     if action == "version" {
         return Ok(json!(selfupdate::current()));
     }
@@ -112,7 +117,7 @@ fn run(
         return Ok(Value::Null);
     }
     let path = match action {
-        "path" => root(args.as_str().context("Missing path")?)?,
+        "path" => find_root(args.as_str().context("Missing path")?)?,
         "detect" => detect().context("Forever installation not detected")?,
         _ if config.try_exists()? => serde_json::from_slice::<PathBuf>(&fs::read(&config)?)?,
         _ => match detect() {
