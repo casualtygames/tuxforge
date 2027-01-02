@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import "./style.css";
 import { Select } from "./Select";
+import { LuaErrors } from "./Errors";
 type Addon = {
   name: string;
   version: string;
@@ -954,6 +955,19 @@ function App() {
                 </ul>
               </section>
             )}
+            <LuaErrors
+              refresh={library}
+              owner={(folder) => {
+                const f = folder.toLowerCase();
+                const a = library.addons.find((a) =>
+                  foldersOf(a).some((n) => n.toLowerCase() === f),
+                );
+                return a && { name: a.name, version: a.version };
+              }}
+              hasUpdate={(n) => !!results[n]?.newer && !results[n]?.held}
+              onUpdate={(n) => install([n])}
+              busy={!!busy}
+            />
             {(() => {
               const failed = Object.entries(results).filter(([, f]) => f.error);
               if (!failed.length) return null;

@@ -2,6 +2,7 @@
 //! what to take next. The app writes it to the AddOns folder when turned
 //! on, rewrites its plan when the chosen build changes, and removes it when
 //! turned off. It only ever touches a folder it made itself.
+use std::collections::BTreeMap;
 use super::*;
 
 pub const FOLDER: &str = "TuxForge";
@@ -419,6 +420,73 @@ pub fn items(base: &Path) -> Result<Value> {
         }
     }
     Ok(Value::Object(out))
+}
+
+/// Lua errors the addon saw in game, from every account, the most recent
+/// first: `{ message, stack, addon, version, count, first, last }`. The same
+/// message from more than one account counts once, with both counts.
+pub fn errors(base: &Path) -> Result<Value> {
+    let mut by_message: BTreeMap<String, Value> = BTreeMap::new();
+    for mut db in saved(base)? {
+        let list = match db["errors"].take() {
+            Value::Object(m) => m.into_iter().map(|(_, v)| v).collect(),
+            Value::Array(a) => a,
+            _ => vec![],
+        };
+        for e in list {
+            let Some(message) = e["message"].as_str().map(str::to_string) else { continue };
+            let count = e["count"].as_f64().unwrap_or(1.0);
+            let (first, last) = (e["first"].as_f64().unwrap_or(0.0), e["last"].as_f64().unwrap_or(0.0));
+            match by_message.get_mut(&message) {
+                Some(have) => {
+                    have["count"] = json!(have["count"].as_f64().unwrap_or(1.0) + count);
+                    have["first"] = json!(have["first"].as_f64().unwrap_or(first).min(first));
+                    if last > have["last"].as_f64().unwrap_or(0.0) {
+                        have["last"] = json!(last);
+                        have["version"] = e["version"].clone();
+                    }
+                }
+                None => {
+                    by_message.insert(message.clone(), json!({
+                        "message": message,
+                        "stack": e["stack"].as_str(),
+                        "addon": e["addon"].as_str(),
+                        "version": e["version"].as_str(),
+                        "count": count,
+                        "first": first,
+                        "last": last,
+                    }));
+                }
+            }
+        }
+    }
+    let mut list: Vec<Value> = by_message.into_values().collect();
+    list.sort_by(|a, b| b["last"].as_f64().unwrap_or(0.0).total_cmp(&a["last"].as_f64().unwrap_or(0.0)));
+    Ok(json!(list))
+}
+
+#[test]
+fn merges_errors_from_every_account() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let base = t.path().join("_forever_/Interface/AddOns");
+    std::fs::create_dir_all(&base)?;
+    for (account, count, last) in [("ONE", 2, 100), ("TWO", 3, 300)] {
+        let vars = t.path().join(format!("_forever_/WTF/Account/{account}/SavedVariables"));
+        std::fs::create_dir_all(&vars)?;
+        std::fs::write(
+            vars.join("TuxForge.lua"),
+            format!(
+                "TuxForgeDB = {{ [\"errors\"] = {{ {{ [\"message\"] = \"Interface/AddOns/Foo/a.lua:1: oops\", [\"addon\"] = \"Foo\", [\"count\"] = {count}, [\"first\"] = 50, [\"last\"] = {last}, [\"version\"] = \"v{account}\" }}, }}, }}\n"
+            ),
+        )?;
+    }
+    let list = errors(&base)?;
+    assert_eq!(list.as_array().map(Vec::len), Some(1));
+    assert_eq!(list[0]["count"], json!(5.0));
+    assert_eq!(list[0]["last"], json!(300.0));
+    assert_eq!(list[0]["version"], json!("vTWO"));
+    assert_eq!(list[0]["addon"], json!("Foo"));
+    Ok(())
 }
 
 #[test]

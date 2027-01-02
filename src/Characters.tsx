@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { RefreshCw, Moon, Search, Package } from "lucide-react";
+import { factor, restedNow, type Rested, type RestedCheck } from "./rested";
 import { Select } from "./Select";
 
 /** What the in-game addon saves for each character when they log out. */
@@ -18,6 +19,11 @@ export type Alt = {
   xpMax?: number;
   rested?: number;
   resting?: boolean;
+  /** Saved as the character logged out (true) or at a /reload (false). */
+  loggedOut?: boolean;
+  restedChecks?: RestedCheck[];
+  /** Dungeon and raid lockouts when last seen; `resetAt` in seconds. */
+  lockouts?: Lockout[];
   zone?: string;
   subzone?: string;
   itemLevel?: number;
@@ -35,6 +41,15 @@ export type Alt = {
   /** The character sheet's numbers, with gear and buffs at the time. */
   stats?: Stats;
   time?: number;
+};
+type Lockout = {
+  name: string;
+  resetAt: number;
+  raid?: boolean;
+  players?: number;
+  difficulty?: string;
+  encounters?: number;
+  killed?: number;
 };
 type Stats = Partial<
   Record<
@@ -333,11 +348,63 @@ function seen(time?: number) {
   if (s < 86400 * 30) return Math.floor(s / 86400) + "d ago";
   return new Date(time * 1000).toLocaleDateString();
 }
+// Keeps a hover tooltip beside the pointer, flipped to stay on screen.
+function followMouse(e: React.MouseEvent<HTMLElement>) {
+  const tip = e.currentTarget.querySelector<HTMLElement>(".xp-tip");
+  if (!tip) return;
+  const gap = 14;
+  const w = tip.offsetWidth || 220,
+    h = tip.offsetHeight || 70;
+  let x = e.clientX + gap,
+    y = e.clientY + gap;
+  if (x + w > window.innerWidth - 8) x = e.clientX - gap - w;
+  if (y + h > window.innerHeight - 8) y = e.clientY - gap - h;
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+function when(t: number) {
+  const d = new Date(t * 1000);
+  const soon = t - Date.now() / 1000 < 6 * 86400;
+  return d.toLocaleString(
+    [],
+    soon
+      ? { weekday: "short", hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  );
+}
+function restedText(r: Rested) {
+  const xp = Math.round(r.xp).toLocaleString();
+  const share = Math.round(r.share * 100) + "% of a level";
+  if (r.full) return `${xp} XP · full (${share})`;
+  if (!r.live) return `${xp} XP · ${share}`;
+  return `${xp} XP · ${share} · full ${when(r.fullAt!)}`;
+}
+function restedTip(
+  a: Alt,
+  r: Rested,
+  scale: { factor: number; checks: number },
+) {
+  if (!r.live)
+    return a.loggedOut === false
+      ? "As of your last /reload. It grows once you log out."
+      : "As of your last logout: you may be playing this character now.";
+  const where = a.resting
+    ? "Logged out in an inn or a city: 5% of a level every 8 hours."
+    : "Logged out outside an inn or a city: a quarter of the rested rate. Log out in an inn to rest four times faster.";
+  const checked = scale.checks
+    ? scale.factor === 1
+      ? ` Matches the game at your last ${scale.checks} ${scale.checks === 1 ? "login" : "logins"}.`
+      : ` Adjusted to the rate the game showed at your last ${scale.checks} ${scale.checks === 1 ? "login" : "logins"}.`
+    : "";
+  return where + " At most 1.5 levels." + checked;
+}
 const sorts: [string, string, (a: Alt, b: Alt) => number][] = [
   ["recent", "Last played", (a, b) => (b.time ?? 0) - (a.time ?? 0)],
   ["level", "Level", (a, b) => (b.level ?? 0) - (a.level ?? 0)],
   ["gold", "Gold", (a, b) => (b.money ?? 0) - (a.money ?? 0)],
   ["played", "Time played", (a, b) => (b.played ?? 0) - (a.played ?? 0)],
+  // Sorted in the component, where rest is worked out.
+  ["rested", "Most rested", () => 0],
   ["name", "Name", (a, b) => (a.name ?? a.key).localeCompare(b.name ?? b.key)],
 ];
 
@@ -351,7 +418,14 @@ export function Characters({ enabled }: { enabled: boolean }) {
     [open, setOpen] = useState<{ key: string; tab: Tab }>(),
     [icons, setIcons] = useState<Record<string, string>>({}),
     [about, setAbout] = useState<Record<string, Described>>({}),
-    [tip, setTip] = useState<Tip>();
+    [tip, setTip] = useState<Tip>(),
+    [now, setNow] = useState(() => Date.now() / 1000),
+    [wow, setWow] = useState(false);
+  // Rest grows while logged out: keep the numbers moving.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now() / 1000), 60 * 1000);
+    return () => clearInterval(t);
+  }, []);
   // Every item icon any character has, read once from the game's files.
   const iconIds = useMemo(
     () =>
@@ -385,7 +459,15 @@ export function Characters({ enabled }: { enabled: boolean }) {
       .then((a) => {
         setAlts(a);
         setError("");
+        setNow(Date.now() / 1000);
       })
+      .then(() =>
+        invoke<boolean>("execute", {
+          action: "wow_running",
+          args: null,
+          progress: new Channel(),
+        }).then(setWow, () => setWow(false)),
+      )
       .then(() =>
         invoke<Record<string, Described>>("execute", {
           action: "ingame_items",
@@ -404,7 +486,24 @@ export function Characters({ enabled }: { enabled: boolean }) {
   if (!enabled) return <p>Choose your WoW Forever folder in Settings first.</p>;
   if (!alts) return <p>Reading your characters…</p>;
   const order = sorts.find((s) => s[0] === sort) ?? sorts[0];
-  const list = [...alts].sort(order[2]);
+  // While WoW runs, the last character saved may be the one in game.
+  const latest = alts.reduce<Alt | undefined>(
+    (m, a) => ((a.time ?? 0) > (m?.time ?? 0) ? a : m),
+    undefined,
+  );
+  const scale = factor(alts);
+  const rest = new Map(
+    alts.map((a) => [
+      a.key,
+      restedNow(a, now, scale.factor, wow && a.key === latest?.key),
+    ]),
+  );
+  const list = [...alts].sort(
+    sort === "rested"
+      ? (a, b) =>
+          (rest.get(b.key)?.share ?? -1) - (rest.get(a.key)?.share ?? -1)
+      : order[2],
+  );
   const totalGold = alts.reduce((n, a) => n + (a.money ?? 0), 0);
   const totalPlayed = alts.reduce((n, a) => n + (a.played ?? 0), 0);
   const ingame = localStorage.getItem("ingame") === "1";
@@ -526,9 +625,11 @@ export function Characters({ enabled }: { enabled: boolean }) {
           const color = CLASS_COLORS[a.classID ?? 0] ?? "#e4e4e7";
           const professions = Object.values(a.professions ?? {});
           const xp = a.xpMax ? (a.xp ?? 0) / a.xpMax : 0;
-          const rested = a.xpMax
-            ? Math.min(1 - xp, (a.rested ?? 0) / a.xpMax)
-            : 0;
+          const r = rest.get(a.key);
+          const rested = r ? Math.min(1 - xp, r.share) : 0;
+          const locks = (a.lockouts ?? [])
+            .filter((l) => l.resetAt > now)
+            .sort((x, y) => x.resetAt - y.resetAt);
           return (
             <section className="panel alt" key={a.key}>
               <div className="flex items-baseline justify-between gap-2">
@@ -556,17 +657,42 @@ export function Characters({ enabled }: { enabled: boolean }) {
               )}
               {a.xpMax ? (
                 <div
-                  className="xp"
-                  title={
-                    `${(a.xp ?? 0).toLocaleString()} / ${a.xpMax.toLocaleString()} XP` +
-                    (a.rested ? ` · ${a.rested.toLocaleString()} rested` : "")
-                  }
+                  className="xp-wrap"
+                  onMouseEnter={followMouse}
+                  onMouseMove={followMouse}
                 >
-                  <span className="done" style={{ width: xp * 100 + "%" }} />
-                  <span
-                    className="rested"
-                    style={{ left: xp * 100 + "%", width: rested * 100 + "%" }}
-                  />
+                  <div
+                    className="xp"
+                    aria-label={`${(a.xp ?? 0).toLocaleString()} of ${a.xpMax.toLocaleString()} XP`}
+                  >
+                    <span className="done" style={{ width: xp * 100 + "%" }} />
+                    <span
+                      className="rested"
+                      style={{
+                        left: xp * 100 + "%",
+                        width: rested * 100 + "%",
+                      }}
+                    />
+                  </div>
+                  <div className="xp-tip" role="tooltip">
+                    <div>
+                      {(a.xp ?? 0).toLocaleString()} /{" "}
+                      {a.xpMax.toLocaleString()} XP
+                      <span className="text-zinc-400">
+                        {" "}
+                        · {Math.floor(xp * 100)}%
+                      </span>
+                    </div>
+                    <div className="text-zinc-400">
+                      {(a.xpMax - (a.xp ?? 0)).toLocaleString()} to level{" "}
+                      {(a.level ?? 0) + 1}
+                    </div>
+                    {!!r?.xp && (
+                      <div className="text-sky-300">
+                        {Math.round(r.xp).toLocaleString()} rested
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : null}
               <dl>
@@ -585,6 +711,34 @@ export function Characters({ enabled }: { enabled: boolean }) {
                     </span>
                   )}
                 </dd>
+                {r && (
+                  <>
+                    <dt>Rested</dt>
+                    <dd title={restedTip(a, r, scale)}>{restedText(r)}</dd>
+                  </>
+                )}
+                {!!locks.length && (
+                  <>
+                    <dt>Lockouts</dt>
+                    <dd>
+                      {locks.map((l, i) => (
+                        <div
+                          key={i}
+                          title={`Resets ${new Date(l.resetAt * 1000).toLocaleString()}`}
+                        >
+                          {l.name}
+                          {l.encounters
+                            ? ` ${l.killed ?? 0}/${l.encounters}`
+                            : ""}
+                          <span className="text-zinc-400">
+                            {" "}
+                            · resets in {duration(l.resetAt - now)}
+                          </span>
+                        </div>
+                      ))}
+                    </dd>
+                  </>
+                )}
                 <dt>Played</dt>
                 <dd>
                   {a.played

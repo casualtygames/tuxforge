@@ -13,8 +13,9 @@ An addon manager and talent planner for **WoW Forever** on Linux. Formerly calle
 - **Plan talents.** Build your talent tree on the real Forever trees, read from your own game, with icons and full tooltips.
 - **Import builds.** Browse popular community builds and leveling orders from Talents Forever, or paste links from Talents Forever, ForeverTalent or Icy Veins.
 - **Follow your build in game.** An optional small addon shows your next talent while you level and makes it glow in the talent window. It follows a build per spec, and the app shows each of your characters' progress.
-- **Spot broken addons.** A health check finds addons WoW won't load, like folders unpacked one level too deep, and fixes them in one click.
-- **See all your characters.** Level, gold, rested XP, stats, professions and time played for every character in one place, plus what's in their bags, bank and gear, with a search across all of them.
+- **Spot broken addons.** A health check finds addons WoW won't load, like folders unpacked one level too deep, and fixes them in one click. Lua errors addons throw in game are listed too, by addon, with an update right there when one is waiting.
+- **See all your characters.** Level, gold, stats, professions and time played for every character in one place, plus what's in their bags, bank and gear, with a search across all of them.
+- **Rested XP and lockouts.** How much rested XP each character has built up while logged out and when they'll be fully rested, plus their dungeon and raid lockouts and when each resets.
 - **Session recaps.** After each play session, see what it brought: levels, XP from quests and kills, XP per hour, where your gold came from and went, gear changes, dungeon runs, quests, loot, zones and skill-ups.
 - **Track your progress.** Charts of each character's level, gold and XP per hour over time, a leveling timeline, how long until the next level and max level at your pace, and a summary of your week across all characters.
 - **Play.** Open Battle.net on WoW Forever, ready to play, straight from the app.

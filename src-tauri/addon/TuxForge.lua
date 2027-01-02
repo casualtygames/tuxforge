@@ -230,6 +230,85 @@ local function try(f, ...)
   return finish(pcall(f, ...))
 end
 
+-- Lua errors from any addon, for the app's list of addon errors: each
+-- message once, with how often and when it happened. Only recorded here;
+-- the game's own error handling carries on as before. Errors before the
+-- saved data loads wait in `early`.
+local MAX_ERRORS, ERROR_DAYS = 50, 30
+local early, errorIndex, inError = {}, nil, false
+local dataReady = false
+local function addonOf(text)
+  return type(text) == "string" and text:match("[Aa][Dd][Dd][Oo][Nn][Ss][/\\]([^/\\:]+)[/\\]") or nil
+end
+local function storeError(e)
+  TuxForgeDB.errors = type(TuxForgeDB.errors) == "table" and TuxForgeDB.errors or {}
+  local list = TuxForgeDB.errors
+  if not errorIndex then
+    errorIndex = {}
+    for _, x in ipairs(list) do
+      if type(x) == "table" and x.message then errorIndex[x.message] = x end
+    end
+  end
+  local have = errorIndex[e.message]
+  if have then
+    have.count = (have.count or 1) + (e.count or 1)
+    have.last = math.max(have.last or 0, e.last)
+    return
+  end
+  list[#list + 1] = e
+  errorIndex[e.message] = e
+  if #list > MAX_ERRORS then
+    -- Room for the new one: the error seen least recently goes.
+    local oldest = 1
+    for i, x in ipairs(list) do
+      if (x.last or 0) < (list[oldest].last or 0) then oldest = i end
+    end
+    errorIndex[list[oldest].message] = nil
+    table.remove(list, oldest)
+  end
+end
+local function recordError(message, addon)
+  if inError then return end
+  inError = true
+  pcall(function()
+    message = tostring(message):sub(1, 600)
+    local now = time()
+    local have = dataReady and errorIndex and errorIndex[message]
+    if have then
+      have.count, have.last = (have.count or 1) + 1, now
+      return
+    end
+    local stack = debugstack and try(debugstack, 4, 12, 0) or nil
+    if type(stack) == "string" then stack = stack:sub(1, 2000) else stack = nil end
+    addon = addon or addonOf(message) or addonOf(stack)
+    local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local e = { message = message, stack = stack, addon = addon, count = 1, first = now, last = now }
+    if addon and meta then e.version = (try(meta, addon, "Version")) end
+    if dataReady then storeError(e) elseif #early < MAX_ERRORS then early[#early + 1] = e end
+  end)
+  inError = false
+end
+-- Once the saved data is in: the early errors join it, and errors not seen
+-- for a month are let go.
+local function errorsReady()
+  dataReady = true
+  local list = type(TuxForgeDB.errors) == "table" and TuxForgeDB.errors or {}
+  local keep, cutoff = {}, time() - ERROR_DAYS * 86400
+  for _, x in ipairs(list) do
+    if type(x) == "table" and x.message and (x.last or 0) >= cutoff then keep[#keep + 1] = x end
+  end
+  TuxForgeDB.errors, errorIndex = keep, nil
+  for _, e in ipairs(early) do pcall(storeError, e) end
+  early = {}
+end
+if seterrorhandler and geterrorhandler then
+  local previous = geterrorhandler()
+  seterrorhandler(function(message, ...)
+    recordError(message)
+    if previous then return previous(message, ...) end
+  end)
+end
+
 -- What a character carries, by item ID: { n = name, q = quality, i = icon
 -- file ID, c = count }. Read only, like everything the addon records.
 local links = {}
@@ -830,6 +909,61 @@ local function recap()
   return table.concat(lines, "\n")
 end
 
+-- Rested XP and resting as last seen while playing: at logout the game
+-- reports them as of login, or not at all.
+local restedSeen, restingSeen
+local function trackRested()
+  local r = try(GetXPExhaustion)
+  restedSeen = type(r) == "number" and r or 0
+  restingSeen = (try(IsResting)) and true or false
+end
+
+-- At login: the rest gained while away, beside what the last logout left,
+-- so the app can check its estimate of rested XP against the game's.
+local function checkRested()
+  local key = characterKey()
+  local old = key and TuxForgeDB.characters and TuxForgeDB.characters[key]
+  if type(old) ~= "table" or not old.loggedOut or type(old.time) ~= "number" then return end
+  if type(old.xpMax) ~= "number" or old.xpMax <= 0 or old.level ~= UnitLevel("player") then return end
+  local away = time() - old.time
+  if away < 3600 then return end
+  local now = try(GetXPExhaustion)
+  local checks = type(old.restedChecks) == "table" and old.restedChecks or {}
+  checks[#checks + 1] = {
+    away = away,
+    before = old.rested or 0,
+    after = type(now) == "number" and now or 0,
+    resting = old.resting and true or false,
+    xpMax = old.xpMax,
+  }
+  while #checks > 10 do table.remove(checks, 1) end
+  old.restedChecks = checks
+  old.loggedOut = nil
+end
+
+-- Dungeon and raid lockouts, with when each resets. The game sends them
+-- after RequestRaidInfo, as UPDATE_INSTANCE_INFO.
+local lockoutsNow
+local function scanLockouts()
+  local n = try(GetNumSavedInstances)
+  if type(n) ~= "number" then return end
+  local list = {}
+  for i = 1, n do
+    local name, id, reset, _, locked, extended, _, isRaid, players, difficulty, encounters, killed = GetSavedInstanceInfo(i)
+    if type(name) == "string" and locked and type(reset) == "number" and reset > 0 then
+      list[#list + 1] = {
+        name = name, id = id, resetAt = time() + reset, raid = isRaid and true or nil,
+        players = players, difficulty = difficulty, encounters = encounters, killed = killed,
+        extended = extended and true or nil,
+      }
+    end
+  end
+  lockoutsNow = list
+end
+local function askLockouts()
+  if RequestRaidInfo then pcall(RequestRaidInfo) end
+end
+
 local function saveCharacter(leaving)
   if not (C_Traits and C_ClassTalents) then return end
   local key = characterKey()
@@ -860,10 +994,13 @@ local function saveCharacter(leaving)
   -- nothing: keep what was read while playing.
   local level, xp, xpMax = UnitLevel("player"), try(UnitXP, "player"), try(UnitXPMax, "player")
   local rested = try(GetXPExhaustion)
+  local resting = (try(IsResting)) and true or false
   if leaving then
     if session and session.key == key then level = math.max(level or 0, session.level or 0) end
     if xpSeen and maxSeen and maxSeen > 0 then xp, xpMax = xpSeen, maxSeen end
     if not xpMax or xpMax == 0 then xp, xpMax = old.xp, old.xpMax end
+    if restedSeen then rested = restedSeen end
+    if restingSeen ~= nil then resting = restingSeen end
     rested = rested or old.rested
     if not next(specs) then specs = old.specs or specs end
   end
@@ -881,7 +1018,12 @@ local function saveCharacter(leaving)
     xp = xp,
     xpMax = xpMax,
     rested = rested,
-    resting = (try(IsResting)) and true or false,
+    resting = resting,
+    -- Saved as the character left, so rest from here on is the game's
+    -- offline rate; a /reload keeps playing.
+    loggedOut = leaving and true or false,
+    restedChecks = old.restedChecks,
+    lockouts = lockoutsNow or old.lockouts,
     zone = (try(GetRealZoneText)),
     subzone = (try(GetSubZoneText)),
     itemLevel = ilvl,
@@ -1194,11 +1336,19 @@ for _, event in ipairs({ "PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "CHAT_MSG_LOOT",
   pcall(frame.RegisterEvent, frame, event)
 end
 for event in pairs(WINDOWS) do pcall(frame.RegisterEvent, frame, event) end
+-- Rested XP, lockouts, and addons the game blocked.
+for _, event in ipairs({ "UPDATE_EXHAUSTION", "PLAYER_UPDATE_RESTING", "UPDATE_INSTANCE_INFO", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+  pcall(frame.RegisterEvent, frame, event)
+end
 local SESSION_EVENTS = {
   CHAT_MSG_COMBAT_XP_GAIN = function(text) trackKill(text) end,
   CHAT_MSG_LOOT = function(text) trackLoot(text) end,
-  PLAYER_XP_UPDATE = function() trackXP() end,
-  ENCOUNTER_END = trackBoss,
+  PLAYER_XP_UPDATE = function() trackXP(); trackRested() end,
+  ENCOUNTER_END = function(...)
+    trackBoss(...)
+    -- A boss kill can start a lockout.
+    if C_Timer then C_Timer.After(3, askLockouts) end
+  end,
   QUEST_TURNED_IN = function(id, xp, money)
     window("QUEST_FINISHED")
     trackQuest(id, xp, money)
@@ -1232,6 +1382,18 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
     pcall(scanMoney)
     return
   end
+  if event == "UPDATE_EXHAUSTION" or event == "PLAYER_UPDATE_RESTING" then
+    pcall(trackRested)
+    return
+  end
+  if event == "UPDATE_INSTANCE_INFO" then
+    pcall(scanLockouts)
+    return
+  end
+  if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+    recordError(("%s tried to call %s, which the game allows only its own interface to use"):format(tostring(name), tostring(extra)), type(name) == "string" and name or nil)
+    return
+  end
   if event == "PLAYERBANKSLOTS_CHANGED" or event == "BAG_UPDATE_DELAYED" then
     pcall(scanBank)
     if event == "BAG_UPDATE_DELAYED" then pcall(scanBags) end
@@ -1254,6 +1416,7 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
     return
   end
   if event == "ADDON_LOADED" then
+    if name == "TuxForge" then errorsReady() end
     if name == "Blizzard_PlayerSpells" then hookTalents() end
     return
   end
@@ -1292,6 +1455,10 @@ frame:SetScript("OnEvent", function(_, event, name, extra, third, ...)
     hookTalents()
     place()
     C_Timer.After(3, function()
+      -- Before this login's first save replaces the logout's.
+      if isLogin then pcall(checkRested) end
+      pcall(trackRested)
+      askLockouts()
       pcall(gearSnapshot)
       pcall(saveCharacter)
       if not askedPlayed and RequestTimePlayed then

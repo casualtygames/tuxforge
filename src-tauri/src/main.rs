@@ -180,6 +180,7 @@ fn run(
         "ingame_items" => return ingame::items(&base),
         "ingame_sessions" => return ingame::sessions(&base),
         "ingame_levelups" => return ingame::level_ups(&base),
+        "ingame_errors" => return ingame::errors(&base),
         "settings_auto" => {
             // An automatic settings backup, when the newest is old enough.
             let days = args["days"].as_u64().context("Missing backup interval")?;

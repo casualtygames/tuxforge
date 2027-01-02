@@ -430,11 +430,14 @@ button.select[aria-expanded="true"] {
   gap: 4px;
   padding: 16px 18px;
 }
+.alt .xp-wrap {
+  position: relative;
+  margin: 6px 0 4px;
+}
 .alt .xp {
   position: relative;
-  height: 6px;
-  margin: 6px 0 4px;
-  border-radius: 3px;
+  height: 12px;
+  border-radius: 6px;
   background: rgb(255 255 255 / 0.08);
   overflow: hidden;
 }
@@ -449,6 +452,23 @@ button.select[aria-expanded="true"] {
 }
 .alt .xp .rested {
   background: rgb(56 189 248 / 0.45);
+}
+/* Shown straight away on hover, unlike a title tooltip. */
+.alt .xp-tip {
+  display: none;
+  position: fixed;
+  z-index: 20;
+  padding: 6px 10px;
+  background: #22232b;
+  border: 1px solid #33353e;
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.alt .xp-wrap:hover .xp-tip {
+  display: block;
 }
 .alt dl {
   display: grid;
@@ -477,6 +497,32 @@ button.select[aria-expanded="true"] {
 }
 .health li:first-child {
   border-top: 0;
+}
+.health li.lua-error-group {
+  display: block;
+}
+.lua-errors {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.lua-errors pre {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  background: #15161b;
+  border: 1px solid #2a2c34;
+  border-radius: 7px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #d4d4d8;
+}
+.lua-errors summary {
+  margin-top: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  color: #aaaeba;
 }
 aside button.play {
   justify-content: center;
