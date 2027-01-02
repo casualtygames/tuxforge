@@ -203,29 +203,67 @@
         "ingame-talents": "Every point your build still has to go, with the level each one is due.",
         "ingame-settings": "The minimap button, the login summary and the talent panel.",
       };
-      // Each set of tabs switches the screenshot beside it.
+      // Each set of tabs goes with a strip of screenshots that swipes
+      // sideways: swiping picks the matching tab, and a tab slides its
+      // screenshot into view. Without scripts, the first screenshot shows.
       for (const list of document.querySelectorAll(".tabs")) {
         const tabs = [...list.querySelectorAll("[data-shot]")];
-        const img = document.getElementById(list.dataset.for);
-        const caption = document.getElementById(list.dataset.for + "-caption");
-        const show = (tab) => {
-          for (const t of tabs) t.setAttribute("aria-selected", String(t === tab));
-          img.src = "img/" + tab.dataset.shot + ".png";
-          img.alt = tab.textContent + ": " + captions[tab.dataset.shot];
-          caption.textContent = captions[tab.dataset.shot];
-          tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const figure = document.getElementById(list.dataset.for).closest("figure");
+        const strip = document.createElement("div");
+        strip.className = "strip";
+        strip.setAttribute("aria-live", "polite");
+        const slides = tabs.map((t, i) => {
+          const slide = document.createElement("figure");
+          slide.className = "slide";
+          const img = document.createElement("img");
+          img.src = "img/" + t.dataset.shot + ".png";
+          img.alt = t.textContent + ": " + captions[t.dataset.shot];
+          if (i > 0) img.loading = "lazy";
+          const caption = document.createElement("figcaption");
+          caption.textContent = captions[t.dataset.shot];
+          slide.append(img, caption);
+          strip.append(slide);
+          return slide;
+        });
+        figure.replaceWith(strip);
+        let current = 0;
+        // Selects a tab and keeps it in view in its own row, without moving the page.
+        const select = (i) => {
+          current = i;
+          tabs.forEach((t, n) => t.setAttribute("aria-selected", String(n === i)));
+          const t = tabs[i];
+          if (list.scrollWidth > list.clientWidth) {
+            const left = t.offsetLeft - list.offsetLeft;
+            if (left < list.scrollLeft || left + t.offsetWidth > list.scrollLeft + list.clientWidth)
+              list.scrollTo({ left: left - 16, behavior: "smooth" });
+          }
         };
-        for (const t of tabs) t.addEventListener("click", () => show(t));
+        const go = (i) => {
+          select(i);
+          strip.scrollTo({ left: slides[i].offsetLeft - strip.offsetLeft, behavior: "smooth" });
+        };
+        tabs.forEach((t, i) => t.addEventListener("click", () => go(i)));
+        // Swiping: the slide nearest the strip's left edge is the one shown.
+        let settle;
+        strip.addEventListener("scroll", () => {
+          clearTimeout(settle);
+          settle = setTimeout(() => {
+            let best = 0;
+            slides.forEach((sl, n) => {
+              const d = Math.abs(sl.offsetLeft - strip.offsetLeft - strip.scrollLeft);
+              if (d < Math.abs(slides[best].offsetLeft - strip.offsetLeft - strip.scrollLeft)) best = n;
+            });
+            if (best !== current) select(best);
+          }, 80);
+        });
         list.addEventListener("keydown", (e) => {
           const i = tabs.indexOf(document.activeElement);
           if (i < 0 || !["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) return;
           e.preventDefault();
-          const next = tabs[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
-          next.focus();
-          show(next);
+          const next = (i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
+          tabs[next].focus();
+          go(next);
         });
-        // Load the other screenshots once the page is idle, so switching is instant.
-        addEventListener("load", () => tabs.forEach((t) => (new Image().src = "img/" + t.dataset.shot + ".png")));
       }
     </script>
   </body>

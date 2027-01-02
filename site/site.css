@@ -177,7 +177,8 @@ figcaption {
   margin-top: 10px;
 }
 .hero-shot img,
-.shot img {
+.shot img,
+.slide img {
   border-radius: 12px;
   border: 1px solid var(--line);
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.45);
@@ -203,10 +204,35 @@ figcaption {
   margin: 0;
 }
 
+/* A strip of screenshots that swipes sideways, one at a time. Room
+   underneath for their shadow, which the strip would otherwise cut off. */
+.strip {
+  display: flex;
+  gap: 24px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  padding-bottom: 28px;
+  margin-bottom: -28px;
+  min-width: 0;
+}
+.strip::-webkit-scrollbar {
+  display: none;
+}
+.slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+.slide img {
+  box-shadow: 0 14px 30px rgb(0 0 0 / 0.4);
+}
+
 /* Screenshots: a sidebar like the app's own. */
 .tour {
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: 200px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -320,7 +346,7 @@ footer {
     grid-template-columns: 1fr 1fr;
   }
   .tour {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   /* The tabs become one row that scrolls sideways. */
   .tabs {
