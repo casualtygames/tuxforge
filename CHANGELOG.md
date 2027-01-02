@@ -6,6 +6,8 @@ developers.
 
 ## Unreleased
 
+## 1.11.1
+
 - **Finds WoW installed through Lutris.** Auto-detect now looks in your Lutris games and in Wine prefixes under ~/Games and ~/.wine, not only in Steam.
 - **A Browse button** in Settings opens your desktop's folder picker. Choose your World of Warcraft folder (or the Wine prefix, or `_forever_`) and TuxForge finds the Forever AddOns folder inside it.
 - **Addons made of several folders count once.** Translations and modules, such as Polestar's translations or DBM's modules, now show under their addon instead of as addons of their own.
